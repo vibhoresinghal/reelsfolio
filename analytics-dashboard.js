@@ -51,7 +51,7 @@ try {
 let range = '7d', overview = null, sessions = [], totalVisits = 0, totalLikes = null;
 let sessionsLoading = false, sessionsError = '';
 let boardController, detailController, selectedId = '', lastUpdated = 0;
-let chartDays = [], returnFocus = null;
+let chartDays = [], returnFocus = null, previousDaily = null;
 let loadedRange = '7d', excludeLocal = true, loadedExcludeLocal = true;
 let guestVisible = PAGE, selectedSessionId = '';
 let currentView = 'overview', projectFilter = '', sourceFilter = '', drawerKeys = [];
@@ -197,6 +197,7 @@ function visitStatus(s) {
 }
 function sessionDuration(s) { return watchLabel(Math.max(0, ((s.ended_at || s.started_at) - s.started_at) / 1000)); }
 const PREVIOUS_PERIOD = {today:'yesterday', '7d':'the 7 days before', '30d':'the 30 days before'};
+const PREVIOUS_SPAN = {'7d':7, '30d':30};
 function comparedWith() { return PREVIOUS_PERIOD[range] || ''; }
 function delta(value) {
     if (range === 'all' || !present(value)) return '';
@@ -300,7 +301,9 @@ function renderOverview() {
         const item = outbound.get(key); outbound.delete(key);
         return {label:({resume:'Resume',linkedin:'LinkedIn',email:'Email',x:'X'})[key], n:item?.n ?? null};
     }).concat([...outbound.values()]).filter(r=>present(r.n));
-    $('outbound').innerHTML = outboundRows.length ? `<div class="outbound-grid">${outboundRows.map(r=>`<div class="outbound-item"><span class="channel-name">${channelIcon(r.label)}<span>${esc(r.label)}</span></span><span class="outbound-count"><b class="numeric">${metricNumber(r.n)}</b><span>${Number(r.n)===1?'click':'clicks'}</span></span></div>`).join('')}</div>` : '<p class="empty">No link clicks</p>';
+    const clickTotal = outboundRows.reduce((sum,r)=>sum+(Number(r.n)||0),0);
+    // Same row as a source, without the drill-in chevron: clicks have no visitor filter.
+    $('outbound').innerHTML = outboundRows.length ? outboundRows.sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0)).map(r=>`<div class="bar-row is-static"><span class="source-row-icon">${channelIcon(r.label)}</span><span class="source-row-body"><span class="bar-label"><span>${esc(r.label)}</span><span class="source-numbers"><strong class="numeric">${metricNumber(r.n)}</strong> ${Number(r.n)===1?'click':'clicks'}<span class="source-percentage">${clickTotal ? Math.round(r.n/clickTotal*100) : 0}%</span></span></span><span class="bar-track"><span class="bar-fill" style="--share:${clickTotal ? Math.max(0,Math.min(100,r.n/clickTotal*100)) : 0}%"></span></span></span><span aria-hidden="true"></span></div>`).join('') : '<p class="empty">No link clicks in this period</p>';
     const sources = groupedSources(o.sources || []).sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0));
     $('sources').innerHTML = sources.length ? sourceRows(sources) : '<p class="empty">No sources</p>';
     $('topSources').innerHTML = sources.length ? sourceRows(sources, 5) : '<p class="empty">No sources yet</p>';
@@ -331,13 +334,16 @@ function chartTicks() {
 }
 function renderChart() {
     chartDays = fillDays(overview.daily || []);
-    const max = Math.max(1,...chartDays.map(d=>d.n));
+    const span = PREVIOUS_SPAN[range], earlier = span && previousDaily && new Map(previousDaily.map(r=>[r.day,Number(r.n)||0]));
+    chartDays.forEach(d=>{ if(earlier){const date=new Date(d.day+'T00:00:00');date.setDate(date.getDate()-span);d.prev=earlier.get(dateKey(date))||0;} });
+    const max = Math.max(1,...chartDays.map(d=>Math.max(d.n,d.prev||0)));
     const points = chartDays.map((d,i)=>({x:chartDays.length===1?250:10+i*480/(chartDays.length-1),y:145-d.n/max*125}));
     const path = points.map((p,i)=>`${i?'L':'M'}${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
-    $('chart').innerHTML = `<div class="chart-readout" id="chartReadout" aria-live="polite"></div><div class="chart-frame"><svg class="chart-plot" id="chartPlot" viewBox="0 0 500 160" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop class="chart-fill-stop chart-fill-top" stop-color="#b2c795" stop-opacity=".18"/><stop class="chart-fill-stop" offset="1" stop-color="#b2c795" stop-opacity="0"/></linearGradient></defs><path class="chart-grid" d="M0 20H500M0 82H500M0 145H500" stroke="#304735" stroke-width="1" stroke-dasharray="3 5" fill="none"/><path d="${path}L${points.at(-1).x},160L${points[0].x},160Z" fill="url(#chartFill)"/><path class="chart-line" d="${path}" fill="none" stroke="#b2c795" stroke-width="2.5" vector-effect="non-scaling-stroke"/><line class="chart-guide" id="chartGuide" y1="15" y2="145" stroke="#bacda1" stroke-width="1" stroke-dasharray="3 4" opacity=".35"/><circle class="chart-dot" id="chartDot" r="4" fill="#e3e7cc" stroke="#13261b" stroke-width="2"/></svg><div class="chart-y" aria-hidden="true"><span style="top:${20/160*100}%">${number(max)}</span>${max>1&&max%2===0?`<span style="top:${82/160*100}%">${number(max/2)}</span>`:''}<span style="top:${145/160*100}%">0</span></div></div><div class="chart-axis">${chartTicks().map(i=>`<span>${esc(chartDays[i].label)}</span>`).join('')}</div><label class="sr-only chart-helper" for="chartSlider">${chartDays.length>1?'Tap or hover to explore · Arrow keys when focused':'Today\u2019s recorded visitors'}</label><input class="chart-slider" id="chartSlider" type="range" min="0" max="${chartDays.length-1}" value="${chartDays.length-1}" step="1" ${chartDays.length===1?'disabled':''}>`;
+    const prevPath = earlier ? chartDays.map((d,i)=>`${i?'L':'M'}${points[i].x.toFixed(2)},${(145-d.prev/max*125).toFixed(2)}`).join(' ') : '';
+    $('chart').innerHTML = `<div class="chart-readout" id="chartReadout" aria-live="polite"></div><div class="chart-frame"><svg class="chart-plot" id="chartPlot" viewBox="0 0 500 160" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop class="chart-fill-stop chart-fill-top" stop-color="#b2c795" stop-opacity=".18"/><stop class="chart-fill-stop" offset="1" stop-color="#b2c795" stop-opacity="0"/></linearGradient></defs><path class="chart-grid" d="M0 20H500M0 82H500M0 145H500" stroke="#304735" stroke-width="1" stroke-dasharray="3 5" fill="none"/><path d="${path}L${points.at(-1).x},160L${points[0].x},160Z" fill="url(#chartFill)"/>${prevPath?`<path class="chart-prev" d="${prevPath}" fill="none" stroke-width="1.5" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`:''}<path class="chart-line" d="${path}" fill="none" stroke="#b2c795" stroke-width="2.5" vector-effect="non-scaling-stroke"/><line class="chart-guide" id="chartGuide" y1="15" y2="145" stroke="#bacda1" stroke-width="1" stroke-dasharray="3 4" opacity=".35"/><circle class="chart-dot" id="chartDot" r="4" fill="#e3e7cc" stroke="#13261b" stroke-width="2"/></svg><div class="chart-y" aria-hidden="true"><span style="top:${20/160*100}%">${number(max)}</span>${max>1&&max%2===0?`<span style="top:${82/160*100}%">${number(max/2)}</span>`:''}<span style="top:${145/160*100}%">0</span></div></div><div class="chart-axis">${chartTicks().map(i=>`<span>${esc(chartDays[i].label)}</span>`).join('')}</div>${prevPath?`<div class="chart-legend" aria-hidden="true"><span class="is-now">This period</span><span class="is-prev">${esc(comparedWith().replace(/^the /,'The '))}</span></div>`:''}<label class="sr-only chart-helper" for="chartSlider">${chartDays.length>1?'Tap or hover to explore · Arrow keys when focused':'Today\u2019s recorded visitors'}</label><input class="chart-slider" id="chartSlider" type="range" min="0" max="${chartDays.length-1}" value="${chartDays.length-1}" step="1" ${chartDays.length===1?'disabled':''}>`;
     function selectDay(index) {
         const i = Math.max(0,Math.min(points.length-1,index)), p = points[i], d = chartDays[i];
-        $('chartReadout').innerHTML = `<strong class="numeric">${number(d.n)}</strong><span>${d.n===1?'visit':'visits'} on ${esc(d.label)}</span>`;
+        $('chartReadout').innerHTML = `<strong class="numeric">${number(d.n)}</strong><span>${d.n===1?'visit':'visits'} on ${esc(d.label)}</span>${d.prev!=null?`<span class="readout-prev">${number(d.prev)} ${span===7?'a week':'30 days'} earlier</span>`:''}`;
         $('chartGuide').setAttribute('x1',p.x); $('chartGuide').setAttribute('x2',p.x);
         $('chartDot').setAttribute('cx',p.x); $('chartDot').setAttribute('cy',p.y);
         $('chartSlider').value = i; $('chartSlider').setAttribute('aria-valuetext',`${d.label}: ${d.n} visitors`);
@@ -498,7 +504,7 @@ async function loadBoard() {
         const o = await api(`/analytics/overview?range=${range}&tz=${new Date().getTimezoneOffset()}&excludeLocal=${excludeLocal?'1':'0'}`,controller.signal);
         if (controller!==boardController) return false;
         if(excludeLocal && o.localExcluded !== true) throw localScopeUnavailable();
-        overview=o; sessions=[]; totalVisits=0; totalLikes=null; sessionsLoading=true; sessionsError='';
+        overview=o; previousDaily=null; sessions=[]; totalVisits=0; totalLikes=null; sessionsLoading=true; sessionsError='';
         backgroundStarted = true;
         Promise.all([
             visitorRequest.then(result=>{
@@ -511,7 +517,11 @@ async function loadBoard() {
                 } else { sessions=result.value.sessions||[];totalVisits=Number(result.value.total)||0; }
                 if(overview){renderOverview();renderVisits();}
             }),
-            likesRequest.then(likes=>{if(controller===boardController && overview){totalLikes=likes;renderProjects();}})
+            likesRequest.then(likes=>{if(controller===boardController && overview){totalLikes=likes;renderProjects();}}),
+            // The worker has no prior-period daily series, so read a longer range
+            // and keep only the earlier days. A failure simply hides the line.
+            (PREVIOUS_SPAN[range] ? api(`/analytics/overview?range=${range==='7d'?'30d':'all'}&tz=${new Date().getTimezoneOffset()}&excludeLocal=${excludeLocal?'1':'0'}`,controller.signal)
+                .then(wide=>{if(controller===boardController && overview){previousDaily=wide.daily||[];renderChart();}}).catch(()=>{}) : Promise.resolve())
         ]).catch(error=>{if(controller===boardController)reportError(error);}).finally(()=>clearTimeout(timeout));
         if(loadedRange!==range || loadedExcludeLocal!==excludeLocal)guestVisible=PAGE;loadedRange=range;loadedExcludeLocal=excludeLocal;syncTrafficScope();
         renderAll(); lastUpdated=Date.now(); $('freshness').textContent=relativeUpdate(lastUpdated);
@@ -591,13 +601,34 @@ function journeyLabel(event) {
     return esc(eventText(event));
 }
 function renderActivity(events) {
-    const ordered=[...events].sort((a,b)=>a.ts-b.ts), start=ordered[0]?.ts;
-    return ordered.map(event => {
-        const elapsed=Math.max(0,Math.floor((event.ts-start)/1000));
+    const groups=groupActivity(events), start=groups[0]?.ts;
+    return groups.map(group => {
+        const elapsed=Math.max(0,Math.floor((group.ts-start)/1000));
+        const clock=`${Math.floor(elapsed/60)}:${String(elapsed%60).padStart(2,'0')}`;
+        if(group.kind==='project') {
+            const name=`<strong>${esc(clipName(group.id))}</strong>`;
+            const label=group.seconds ? `<span class="event-verb">Watched</span> ${name} <span class="event-amount">${esc(watchLabel(group.seconds))}</span>` : `<span class="event-verb">Opened</span> ${name}`;
+            return `<li class="journey-event is-watch"><span class="timeline-icon">${projectMark(group.id)}</span><div class="journey-step"><p>${label}</p><time title="${esc(activityTime(group))}" aria-label="${elapsed} seconds after first recorded activity">${clock}</time></div></li>`;
+        }
+        const event=group.event;
         const reaction=event.action==='like_toggle' ? (event.payload?.liked ? ' is-liked' : ' is-unliked') : '';
-        const project=['video_view','video_heartbeat'].includes(event.action) && event.payload?.videoId;
-        return `<li class="journey-event${reaction}"><span class="timeline-icon">${project ? projectMark(canonicalClip(event.payload.videoId)) : activityIcon(event.action)}</span><div class="journey-step"><p>${journeyLabel(event)}</p><time title="${esc(stamp(event.ts))}" aria-label="${elapsed} seconds after first recorded activity">${Math.floor(elapsed/60)}:${String(elapsed%60).padStart(2,'0')}</time></div></li>`;
+        return `<li class="journey-event${reaction}"><span class="timeline-icon">${event.action==='like_toggle'&&event.payload?.videoId ? projectMark(canonicalClip(event.payload.videoId)) : activityIcon(event.action)}</span><div class="journey-step"><p>${journeyLabel(event)}</p><time title="${esc(stamp(event.ts))}" aria-label="${elapsed} seconds after first recorded activity">${clock}</time></div></li>`;
     }).join('') || '<li><p>No events recorded.</p></li>';
+}
+// One plain sentence that tells the story of a single visit.
+function visitSentence(s, events, seconds, arrival) {
+    const watched=new Map();
+    for(const g of groupActivity(events)) if(g.kind==='project') watched.set(g.id,(watched.get(g.id)||0)+g.seconds);
+    const top=[...watched].sort((a,b)=>b[1]-a[1]).filter(([,v])=>v>0);
+    const likes=events.filter(e=>e.action==='like_toggle'&&e.payload?.liked).length;
+    const clicks=events.filter(e=>e.action==='outbound_click').length;
+    const from=/^direct/i.test(arrival)?'came in directly':`came from <strong>${esc(arrival)}</strong>`;
+    let text=`This visitor ${from}`;
+    if(top.length) text+=` and watched <strong>${esc(clipName(top[0][0]))}</strong> the longest`+(top.length>1?` of ${top.length} projects`:'');
+    else if(watched.size) text+=` and opened ${watched.size} project${watched.size>1?'s':''} without watching long`;
+    else text+=' but did not open a project';
+    const extras=[likes?`liked ${likes===1?'one':likes+' projects'}`:'',clicks?`clicked ${clicks} link${clicks>1?'s':''}`:''].filter(Boolean);
+    return text+(extras.length?`, then ${extras.join(' and ')}`:'')+'.';
 }
 function renderDeviceDetails(s, snapshot) {
     const timings=[['Server response',s.ttfb_ms??snapshot.ttfbMs],['First content',s.fcp_ms??snapshot.fcpMs],['Page loaded',s.load_ms??snapshot.loadMs]];
@@ -616,7 +647,7 @@ function renderDetail(detail) {
     const facts=[['Time on site',sessionDuration(s)],['Recorded watch',watchLabel(seconds)],['Projects opened',number(new Set(events.filter(e=>e.action==='video_view').map(e=>e.payload?.videoId === 'landing-video' ? 'landing' : e.payload?.videoId).filter(Boolean)).size)],['Link clicks',number(clicks)]];
     const markup=rows=>`<dl class="facts">${rows.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd class="numeric">${esc(value)}</dd></div>`).join('')}</dl>`;
     const arrival = sourceLabel(s.referrer,s.landing_path);
-    $('sessionDetail').innerHTML=`<section class="visit-summary" aria-label="Visit summary"><div class="dialog-hero"><div class="visit-browser-summary">${browserBadge(s.browser,s.os)}<span class="visit-platform"><strong>${esc(s.os||'Device not reported')}</strong><small>${esc(browserInfo(s.browser).name)}</small></span>${visitStatus(s)}</div><p class="arrival-time">${icon('clock')}${esc(stamp(s.started_at))}</p><p class="arrival-source">${channelIcon(arrival)}<span>${esc(arrival)}</span></p></div>${markup(facts).replace('class="facts"','class="facts visit-metrics"')}${renderDeviceDetails(s,snapshot)}</section><div class="activity-heading"><div><h3>Visit journey</h3></div><span>${number(events.length)} events</span></div>${detail.eventsTruncated?'<p class="scope-note">Showing the first 400 events. These visit totals may be incomplete.</p>':''}<ol class="timeline journey-timeline">${renderActivity(events)}</ol>`;
+    $('sessionDetail').innerHTML=`<section class="visit-summary" aria-label="Visit summary"><div class="dialog-hero"><div class="visit-browser-summary">${browserBadge(s.browser,s.os)}<span class="visit-platform"><strong>${esc(s.os||'Device not reported')}</strong><small>${esc(browserInfo(s.browser).name)}</small></span>${visitStatus(s)}</div><p class="arrival-time">${icon('clock')}${esc(stamp(s.started_at))}</p><p class="arrival-source">${channelIcon(arrival)}<span>${esc(arrival)}</span></p></div><p class="visit-sentence">${visitSentence(s,events,seconds,arrival)}</p>${markup(facts).replace('class="facts"','class="facts visit-metrics"')}${renderDeviceDetails(s,snapshot)}</section><div class="activity-heading"><div><h3>Visit journey</h3></div><span>${number(groupActivity(events).length)} steps · ${number(events.length)} records</span></div>${detail.eventsTruncated?'<p class="scope-note">Showing the first 400 events. These visit totals may be incomplete.</p>':''}<ol class="timeline journey-timeline">${renderActivity(events)}</ol>`;
 
 }
 async function fetchDetail(id) {
@@ -662,7 +693,7 @@ function syncNavLinks() { document.querySelectorAll('[data-view]').forEach(link=
 function writeRoute(mode='push') {
     const url=new URL(location.href);url.hash=currentView;
     for(const [key,value] of Object.entries({range,excludeLocal:excludeLocal?'1':'0',device:$('deviceFilter').value,type:$('visitType').value,q:$('visitorSearch').value,project:projectFilter,source:sourceFilter,sort:$('projectSort').value})) {
-        if(value && !(key==='range'&&value==='7d') && !(key==='sort'&&value==='website'))url.searchParams.set(key,value);else url.searchParams.delete(key);
+        if(value && !(key==='range'&&value==='7d') && !(key==='sort'&&value==='seconds'))url.searchParams.set(key,value);else url.searchParams.delete(key);
     }
     if(url.href!==location.href)history[mode==='replace'?'replaceState':'pushState']({},'',url);
     // Native open-in-new-tab retains the date range and current filters too.
@@ -675,7 +706,7 @@ function readRoute() {
     $('deviceFilter').value=['phone','desktop','tablet'].includes(p.get('device'))?p.get('device'):'';
     $('visitType').value=['returning','active'].includes(p.get('type'))?p.get('type'):'';
     $('visitorSearch').value=p.get('q')||'';projectFilter=p.get('project')||'';sourceFilter=p.get('source')?trafficLabel(p.get('source')):'';
-    $('projectSort').value=['website','seconds','views','average','likes'].includes(p.get('sort'))?p.get('sort'):'website';
+    $('projectSort').value=['website','seconds','views','average','likes'].includes(p.get('sort'))?p.get('sort'):'seconds';
     window.AnalyticsSelect?.sync();
     setPeriod();setView(Object.hasOwn(viewMeta,url.hash.slice(1))?url.hash.slice(1):'overview',false,false);syncNavLinks();
 }

@@ -122,7 +122,7 @@ test('URL navigation restores the section, date range, search, filters and sort'
     app.run('readRoute()');
     assert.equal(app.element('pageTitle').textContent,'Overview');
     assert.equal(app.element('deviceFilter').value,'');
-    assert.equal(app.element('projectSort').value,'website');
+    assert.equal(app.element('projectSort').value,'seconds');
     assert.equal(app.run('range'),'7d');
 });
 
@@ -206,7 +206,7 @@ test('journey grouping preserves order, project changes, intervening actions and
     assert.equal(result[5].opens,0);
 });
 
-test('journey includes each recorded event and distinguishes likes from unlikes',()=>{
+test('journey merges playback into one step and distinguishes likes from unlikes',()=>{
     const app=dashboard();
     const html=app.run(`renderActivity([
         {action:'video_view',ts:1000,payload:{videoId:'landing'}},
@@ -214,10 +214,10 @@ test('journey includes each recorded event and distinguishes likes from unlikes'
         {action:'like_toggle',ts:3000,payload:{videoId:'landing',liked:true}},
         {action:'like_toggle',ts:4000,payload:{videoId:'landing',liked:false}}
     ])`);
-    assert.equal((html.match(/<li /g)||[]).length,4);
+    assert.equal((html.match(/<li /g)||[]).length,3);
     assert.match(html,/is-liked/);assert.match(html,/is-unliked/);
     const text=html.replace(/<[^>]*>/g,'');
-    assert.match(text,/Liked Introduction/);assert.match(text,/Unliked Introduction/);
+    assert.match(text,/Watched Introduction 5s/);assert.match(text,/Liked Introduction/);assert.match(text,/Unliked Introduction/);
 });
 test('loading visualization retains missing measurements and uses a shared time scale',()=>{
     const app=dashboard();

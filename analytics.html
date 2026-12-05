@@ -15,9 +15,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Momo+Trust+Display&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="analytics-dashboard.css?v=30">
-    <link rel="stylesheet" href="analytics-site.css?v=2">
+    <link rel="stylesheet" href="analytics-site.css?v=5">
     <script defer src="analytics-select.js?v=13"></script>
-    <script defer src="analytics-dashboard.js?v=38"></script>
+    <script defer src="analytics-dashboard.js?v=41"></script>
     <script defer src="analytics-theme.js?v=1"></script>
 </head>
 <body>
@@ -61,7 +61,7 @@
                     <section class="card latest-card"><div class="card-head"><h2>Latest visitors</h2><button class="text-button" data-go="visits">All visitors</button></div><div id="recentVisitors"></div></section>
                 </section>
                 <section class="view" id="view-projects" aria-label="Projects" hidden>
-                    <div class="section-intro"><div><h2>Project performance</h2></div><label class="inline-field" for="projectSort">Sort by<select id="projectSort"><option value="website">Website order</option><option value="likes">Total likes</option><option value="seconds">Watch time</option><option value="views">Views</option><option value="average">Watch / view</option></select></label></div>
+                    <div class="section-intro"><div><h2>Project performance</h2></div><label class="inline-field" for="projectSort">Sort by<select id="projectSort"><option value="seconds" selected>Watch time</option><option value="views">Views</option><option value="likes">Total likes</option><option value="website">Website order</option><option value="average">Watch / view</option></select></label></div>
                     <div class="card table-card"><div class="table-scroll" role="region" aria-label="Project performance metrics"><table class="project-table"><thead><tr><th scope="col">Project</th><th scope="col">Views</th><th scope="col" id="projectLikesHeading">Total likes</th><th scope="col">Watch time</th><th scope="col">Watch / view</th><th scope="col">Watch share</th></tr></thead><tbody id="projects"></tbody></table></div></div>
 
                 </section>
