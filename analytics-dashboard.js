@@ -414,9 +414,17 @@ function filteredGuests() {
 
 const PROJECT_SHORT = {landing:'Introduction',t1v1:'PayZapp · Acquisition',t1v2:'PayZapp · Growth',t1v3:'Unicorn',t1v4:'Neo',t2v1:'HueRex',t3v1:'Veronica',t4v1:'Sakleshpur',t4v2:'Delhi',t4v3:'Ladakh'};
 const PROJECT_TONES = {landing:'sage',t1v1:'blue',t1v2:'purple',t1v3:'amber',t1v4:'blue',t2v1:'purple',t3v1:'rose',t4v1:'sage',t4v2:'amber',t4v3:'blue'};
+// One emoji per project on a soft tile whose colour echoes the reel's own
+// background on the portfolio. [emoji, light tile, accent for the dark tile].
+const PROJECT_MARKS = {
+    landing:['👋','#F6E3C8','#c98a3c'], t1v1:['🚀','#DCE7F5','#4f7fb8'], t1v2:['🌱','#DDEEDB','#5f9a5a'],
+    t1v3:['🦄','#ECE2F6','#9a76c4'], t1v4:['🏦','#E2E0F6','#6f63b8'], t2v1:['🦖','#F8DDD5','#c4644a'],
+    t3v1:['🫶','#F6DEE6','#c06a8a'], t4v1:['☕','#DCEBD5','#5c8f4c'], t4v2:['⏳','#D6ECEA','#3f8f8a'], t4v3:['🏔️','#DCE6F4','#5a7fae']
+};
 function projectMark(id) {
-    const key = canonicalClip(id);
-    return '<span class="project-mark tone-' + (PROJECT_TONES[key] || 'sage') + '" aria-hidden="true">' + icon(key.startsWith('t4') ? 'play' : 'projects') + '</span>';
+    const key = canonicalClip(id), mark = PROJECT_MARKS[key];
+    if (!mark) return '<span class="project-mark tone-' + (PROJECT_TONES[key] || 'sage') + '" aria-hidden="true">' + icon(key.startsWith('t4') ? 'play' : 'projects') + '</span>';
+    return '<span class="project-mark is-emoji" style="--tile:' + mark[1] + ';--tint:' + mark[2] + '" aria-hidden="true">' + mark[0] + '</span>';
 }
 function projectChips(ids) {
     const unique = [...new Set(ids.map(canonicalClip))];

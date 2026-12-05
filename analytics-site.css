@@ -382,3 +382,11 @@ body { background: transparent !important; }
 
 /* Wide screens keep the switch and dates inline in the range bar. */
 @media (min-width: 801px) and (hover: hover), (min-width: 1001px) { .filter-extras { display: contents; } }
+
+/* Project marks: an emoji on a soft tile in the project's colour. */
+.project-mark.is-emoji { background: var(--tile) !important; color: inherit !important; box-shadow: none !important; font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif; font-size: 13px; line-height: 1; border-radius: 30% !important; }
+html.is-dark .project-mark.is-emoji { background: color-mix(in srgb, var(--tint) 24%, transparent) !important; }
+.preview-row .project-mark.is-emoji { width: 36px !important; height: 36px !important; font-size: 19px; }
+.project-name .project-mark.is-emoji { font-size: 18px; }
+.timeline-icon .project-mark.is-emoji { font-size: 15px; }
+.project-chip .project-mark.is-emoji { background: none !important; font-size: 12px; }
