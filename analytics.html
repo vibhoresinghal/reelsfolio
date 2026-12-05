@@ -15,7 +15,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Momo+Trust+Display&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="analytics-dashboard.css?v=30">
-    <link rel="stylesheet" href="analytics-site.css?v=8">
+    <link rel="stylesheet" href="analytics-site.css?v=9">
     <script defer src="analytics-select.js?v=13"></script>
     <script defer src="analytics-dashboard.js?v=44"></script>
     <script defer src="analytics-theme.js?v=1"></script>
@@ -51,7 +51,7 @@
             <main class="dashboard-content" id="dashboardContent" tabindex="-1" aria-busy="false">
                 <div class="page-heading"><div><h1 id="pageTitle">Overview</h1><p class="page-description sr-only" id="pageDescription">The story behind your portfolio.</p></div></div>
                 <div class="filter-anchor" id="filterAnchor" aria-hidden="true"></div>
-                <div class="filter-bar"><div class="ranges" id="ranges" role="group" aria-label="Date range"><button data-range="today" aria-pressed="false">Today</button><button data-range="7d" aria-pressed="true">7 days</button><button data-range="30d" aria-pressed="false">30 days</button><button data-range="all" aria-pressed="false">All time</button></div><div class="traffic-scope-control"><button id="excludeLocal" class="scope-switch" type="button" role="switch" aria-checked="true" aria-describedby="localScopeHelp"><span class="switch-track" aria-hidden="true"></span><span>Hide test visits</span></button><span id="localScopeHelp" class="sr-only">Leaves out visits from localhost, made while building the site, everywhere on the dashboard.</span></div><div class="period-meta"><p class="period-context" id="periodContext"></p></div></div>
+                <div class="filter-bar"><div class="ranges" id="ranges" role="group" aria-label="Date range"><button data-range="today" aria-pressed="false">Today</button><button data-range="7d" aria-pressed="true">7 days</button><button data-range="30d" aria-pressed="false">30 days</button><button data-range="all" aria-pressed="false">All time</button></div><div class="filter-extras"><div class="traffic-scope-control"><button id="excludeLocal" class="scope-switch" type="button" role="switch" aria-checked="true" aria-describedby="localScopeHelp"><span class="switch-track" aria-hidden="true"></span><span>Hide test visits</span></button><span id="localScopeHelp" class="sr-only">Leaves out visits from localhost, made while building the site, everywhere on the dashboard.</span></div><div class="period-meta"><p class="period-context" id="periodContext"></p></div></div></div>
                 <div class="banner" id="errorBanner" role="alert" hidden><p id="errorMessage"></p><button class="soft-button" id="retryBtn">Try again</button></div>
                 <div id="initialLoading" hidden role="status" aria-label="Loading dashboard"><div class="kpis"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div></div>
                 <section class="view" id="view-overview" aria-label="Overview">

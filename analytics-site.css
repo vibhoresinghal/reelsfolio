@@ -365,9 +365,10 @@ body { background: transparent !important; }
     .filter-bar .ranges { position: sticky; top: 0; z-index: 10; display: flex !important; justify-content: space-between; gap: 0 !important; margin: 0 -18px !important; padding: 6px 18px !important; background: var(--paper) !important; max-width: none !important; width: auto !important; border-radius: 0 !important; transition: box-shadow .15s ease; }
     .filter-bar .ranges button { flex: 1 1 0 !important; min-height: 40px !important; font-size: 15px !important; }
     .filter-bar.is-stuck .ranges { box-shadow: 0 1px 0 var(--line); }
-    .filter-bar .traffic-scope-control, .filter-bar.is-stuck .traffic-scope-control { display: flex !important; width: auto !important; margin: 6px 0 0 !important; }
+    .filter-extras { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; margin: 10px 0 6px; }
+    .filter-bar .traffic-scope-control, .filter-bar.is-stuck .traffic-scope-control { display: flex !important; width: auto !important; margin: 0 !important; }
     .filter-bar .scope-switch, .filter-bar.is-stuck .scope-switch { min-height: 36px !important; }
-    .filter-bar .period-meta, .filter-bar.is-stuck .period-meta { display: block !important; margin: -30px 0 8px auto !important; width: max-content; text-align: right !important; pointer-events: none; }
+    .filter-bar .period-meta, .filter-bar.is-stuck .period-meta { display: block !important; margin: 0 !important; width: auto; text-align: right !important; }
     .filter-bar .period-context { font-size: 12px !important; color: var(--quiet) !important; }
     .sidebar { padding-top: 4px !important; }
 }
@@ -378,3 +379,6 @@ body { background: transparent !important; }
 .search-field input { background: transparent !important; color: var(--ink) !important; }
 .search-field input::placeholder { color: var(--quiet) !important; }
 .search-field:focus-within { border-color: var(--muted) !important; }
+
+/* Wide screens keep the switch and dates inline in the range bar. */
+@media (min-width: 801px) and (hover: hover), (min-width: 1001px) { .filter-extras { display: contents; } }
