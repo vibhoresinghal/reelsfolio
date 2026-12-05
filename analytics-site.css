@@ -246,15 +246,14 @@ html.is-dark .overview-story .up { color: #9cc39f; }
     .project-table .project-name { padding: 0 !important; gap: 10px !important; }
     .project-table .project-name strong { font-size: 15px !important; font-weight: 400 !important; }
     .project-table .project-name small { font-size: 12px !important; }
-    .project-table td[data-label="Views"] { padding-left: 42px !important; }
     .project-table th[scope=row] { grid-area: name; padding: 0 !important; border: 0 !important; }
     .project-table td { display: block !important; padding: 0 !important; border: 0 !important; color: var(--muted); font-size: 13px; text-align: left !important; }
     .project-table td::before { content: none !important; }
-    .project-table td[data-label="Views"] { grid-area: views; } .project-table td[data-label="Views"]::after { content: " views"; }
+    .project-table td[data-label="Views"] { grid-area: views; }
     .project-table td[data-label$="likes"] { grid-area: likes; }
     .project-table td[data-label="Watch time"] { grid-area: time; align-self: start; color: var(--ink); text-align: right !important; }
     .project-table td[data-label="Watch time"], .project-table td[data-label="Watch time"] * { font-family: var(--display); font-size: 16px !important; }
-    .project-table td[data-label="Watch / view"] { grid-area: avg; } .project-table td[data-label="Watch / view"]::after { content: " per view"; }
+    .project-table td[data-label="Watch / view"] { grid-area: avg; }
     .project-table td.share-cell { display: none !important; }
     .project-table .rank { display: none; }
 }
@@ -390,3 +389,23 @@ html.is-dark .project-mark.is-emoji { background: color-mix(in srgb, var(--tint)
 .project-name .project-mark.is-emoji { font-size: 18px; }
 .timeline-icon .project-mark.is-emoji { font-size: 15px; }
 .project-chip .project-mark.is-emoji { background: none !important; font-size: 12px; }
+
+/* Likes: one warm coral heart everywhere; an empty heart stays a grey outline. */
+:root { --heart: #e0604c; }
+html.is-dark { --heart: #ef7d69; }
+.project-likes.has-likes .ui-icon, .visitor-likes .ui-icon, .journey-timeline .is-liked .timeline-icon .ui-icon { color: var(--heart) !important; fill: var(--heart) !important; }
+.journey-timeline .is-liked .event-verb, .journey-timeline .is-liked .journey-step strong { color: inherit !important; }
+.journey-timeline .is-liked .journey-step strong { color: var(--ink) !important; }
+.cell-icon { display: none; }
+
+/* Phones: Projects rows put views, likes and watch per view in soft chips
+   under the name, each with an icon instead of a word. */
+@media (max-width: 800px), (max-width: 1000px) and (hover: none) and (pointer: coarse) {
+    .project-table tr { grid-template-columns: 40px auto auto auto minmax(0, 1fr) !important; grid-template-areas: "name name name name time" ". views likes avg ." !important; column-gap: 6px !important; row-gap: 9px !important; }
+    .project-table td[data-label="Views"], .project-table td[data-label$="likes"], .project-table td[data-label="Watch / view"] { display: inline-flex !important; align-items: center; gap: 4px; justify-self: start; padding: 3px 9px !important; border-radius: 999px; background: color-mix(in srgb, var(--ink) 5.5%, transparent); color: var(--muted); font-variant-numeric: tabular-nums; }
+    .project-table td[data-label="Views"], .project-table td[data-label$="likes"] *, .project-table td[data-label="Views"] *, .project-table td[data-label="Watch / view"], .project-table td[data-label="Watch / view"] * { font-size: 12px !important; }
+    .project-table .cell-icon { display: inline-flex; }
+    .project-table td .cell-icon svg, .project-table td .project-likes .ui-icon { width: 13px !important; height: 13px !important; stroke-width: 1.8; }
+    .project-table td .project-likes { gap: 4px !important; }
+    .project-table td[data-label="Watch time"] { padding-left: 8px !important; }
+}
