@@ -5,7 +5,7 @@
     const meta = document.querySelector('meta[name="theme-color"]');
     const sync = () => {
         const dark = root.classList.contains('is-dark');
-        meta?.setAttribute('content', dark ? '#141311' : '#ece9e1');
+        meta?.setAttribute('content', dark ? '#141311' : '#f4f1ea');
         button?.setAttribute('aria-pressed', String(dark));
         button?.setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
     };

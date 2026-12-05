@@ -448,3 +448,11 @@ html.is-dark { --heart: #ef7d69; }
 .visit-when { flex-shrink: 0; color: var(--muted); font-size: 13px; white-space: nowrap; }
 .visit-line-watched { min-width: 0; }
 .visit-count { flex-shrink: 0; }
+
+/* Phone header: the theme button lines up with refresh and lock (same top,
+   18px icon, even 6px gaps). */
+@media (max-width: 800px), (max-width: 1000px) and (hover: none) and (pointer: coarse) {
+    .theme-toggle { top: calc(max(10px, env(safe-area-inset-top)) + 4px) !important; }
+    .theme-toggle svg { width: 18px !important; height: 18px !important; }
+    .topbar { padding-right: 58px !important; }
+}
