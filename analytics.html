@@ -15,9 +15,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Momo+Trust+Display&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="analytics-dashboard.css?v=30">
-    <link rel="stylesheet" href="analytics-site.css?v=6">
+    <link rel="stylesheet" href="analytics-site.css?v=8">
     <script defer src="analytics-select.js?v=13"></script>
-    <script defer src="analytics-dashboard.js?v=42"></script>
+    <script defer src="analytics-dashboard.js?v=44"></script>
     <script defer src="analytics-theme.js?v=1"></script>
 </head>
 <body>
@@ -47,7 +47,7 @@
             <div class="sidebar-bottom"><a class="portfolio-link" href="./index.html" target="_blank" rel="noopener">Open portfolio <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 17 17 7M7 7h10v10"/></svg></a><button id="lockBtn" class="lock-button">Lock workspace <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></button><div class="workspace-owner"><span class="avatar">VS</span><span>Vibhore Singhal<small>Personal workspace</small></span></div></div>
         </aside>
         <div class="workspace">
-            <header class="topbar"><div class="mobile-brand"><img class="brand-mark" src="assets/analytics-192.png?v=2" alt="" width="44" height="44"><span>Analytics</span></div><div class="breadcrumb">Workspace <span aria-hidden="true">/</span> <span id="breadcrumb">Overview</span></div><div class="header-actions"><span class="freshness" id="freshness" role="status">Loading dashboard…</span><button class="soft-button" id="refreshBtn" aria-label="Refresh analytics"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15.5-6L21 8M21 3v5h-5M21 13A9 9 0 0 1 5.5 19L3 16m0 5v-5h5"/></svg><span>Refresh</span></button><button class="icon-button mobile-lock" id="lockMobile" aria-label="Lock workspace"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg></button></div></header>
+            <header class="topbar"><div class="mobile-brand"><img class="brand-mark" src="assets/analytics-192.png?v=2" alt="" width="44" height="44"><span id="mobileTitle">Overview</span></div><div class="breadcrumb">Workspace <span aria-hidden="true">/</span> <span id="breadcrumb">Overview</span></div><div class="header-actions"><span class="freshness" id="freshness" role="status">Loading dashboard…</span><button class="soft-button" id="refreshBtn" aria-label="Refresh analytics"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a9 9 0 0 1 15.5-6L21 8M21 3v5h-5M21 13A9 9 0 0 1 5.5 19L3 16m0 5v-5h5"/></svg><span>Refresh</span></button><button class="icon-button mobile-lock" id="lockMobile" aria-label="Lock workspace"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V6a4 4 0 0 1 8 0v4"/></svg></button></div></header>
             <main class="dashboard-content" id="dashboardContent" tabindex="-1" aria-busy="false">
                 <div class="page-heading"><div><h1 id="pageTitle">Overview</h1><p class="page-description sr-only" id="pageDescription">The story behind your portfolio.</p></div></div>
                 <div class="filter-anchor" id="filterAnchor" aria-hidden="true"></div>

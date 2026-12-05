@@ -336,3 +336,45 @@ body.detail-open { overflow: hidden; }
 @media (max-width: 800px), (hover: none) and (pointer: coarse) {
     .sidebar { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: var(--paper) !important; }
 }
+
+/* Navigation pass: lighter fixed chrome and steady sticky bars.
+   The background dots now scroll with the page instead of sitting in a
+   fixed, masked full-screen layer that had to be recomposited every frame. */
+.analytics-environment { display: none !important; }
+html { background-color: var(--paper); background-image: radial-gradient(circle, var(--dot-fill) .7px, transparent 1.15px); background-size: 14px 14px; background-position: -6px -10px; scrollbar-gutter: stable; }
+body { background: transparent !important; }
+
+/* Wide screens: the tabs and the date range stay together at the top. */
+@media (min-width: 801px) and (hover: hover), (min-width: 1001px) {
+    .dashboard-nav { position: sticky; top: 0; z-index: 12; padding-top: 16px; margin-top: 18px !important; background: var(--paper); }
+    .filter-bar { top: 47px !important; z-index: 11; }
+    .filter-bar.is-stuck { box-shadow: 0 1px 0 var(--line) !important; }
+}
+
+/* Phones: only the range control sticks, at one fixed height. The test-visit
+   switch and the dates scroll away, and nothing changes size as it sticks. */
+@media (max-width: 800px), (max-width: 1000px) and (hover: none) and (pointer: coarse) {
+    .page-heading { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0 !important; }
+    .topbar { padding-top: max(10px, env(safe-area-inset-top)) !important; padding-bottom: 6px !important; }
+    .mobile-brand { font-size: 24px !important; gap: 10px !important; }
+    .mobile-brand .brand-mark { width: 30px !important; height: 30px !important; }
+    .header-actions .soft-button, .header-actions .icon-button, .theme-toggle { width: 40px !important; height: 40px !important; min-height: 40px !important; padding: 0 !important; border: 0 !important; border-radius: 999px !important; background: transparent !important; color: var(--muted) !important; box-shadow: none !important; }
+    .theme-toggle { top: max(10px, env(safe-area-inset-top)) !important; right: 12px !important; }
+    .topbar { padding-right: 56px !important; }
+    .filter-bar { display: contents !important; }
+    .filter-bar .ranges { position: sticky; top: 0; z-index: 10; display: flex !important; justify-content: space-between; gap: 0 !important; margin: 0 -18px !important; padding: 6px 18px !important; background: var(--paper) !important; max-width: none !important; width: auto !important; border-radius: 0 !important; transition: box-shadow .15s ease; }
+    .filter-bar .ranges button { flex: 1 1 0 !important; min-height: 40px !important; font-size: 15px !important; }
+    .filter-bar.is-stuck .ranges { box-shadow: 0 1px 0 var(--line); }
+    .filter-bar .traffic-scope-control, .filter-bar.is-stuck .traffic-scope-control { display: flex !important; width: auto !important; margin: 6px 0 0 !important; }
+    .filter-bar .scope-switch, .filter-bar.is-stuck .scope-switch { min-height: 36px !important; }
+    .filter-bar .period-meta, .filter-bar.is-stuck .period-meta { display: block !important; margin: -30px 0 8px auto !important; width: max-content; text-align: right !important; pointer-events: none; }
+    .filter-bar .period-context { font-size: 12px !important; color: var(--quiet) !important; }
+    .sidebar { padding-top: 4px !important; }
+}
+@media (min-width: 801px) and (hover: hover), (min-width: 1001px) { .filter-bar { top: 54px !important; } }
+.visit-line-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.visit-line-watched > :not(.visit-line-text) { flex-shrink: 0; }
+.search-field { background: transparent !important; border: 1px solid var(--line) !important; box-shadow: none !important; }
+.search-field input { background: transparent !important; color: var(--ink) !important; }
+.search-field input::placeholder { color: var(--quiet) !important; }
+.search-field:focus-within { border-color: var(--muted) !important; }

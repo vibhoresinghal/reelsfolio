@@ -454,7 +454,7 @@ function renderVisits() {
     $('visits').innerHTML = visible.length ? visible.map(group=>{
         const s=matchingVisits(group)[0] || group.latest, count=group.visits.length;
         const source=sourceLabel(s.referrer,s.landing_path), device=[s.os||s.device,s.browser].filter(Boolean).join(' / ')||'Device not reported';
-        return `<button class="visit-card visit-line" data-session="${esc(group.key)}" aria-haspopup="dialog">${browserBadge(s.browser,s.os)}<span class="visit-line-main"><span class="visit-line-title"><strong>${esc(guestName(group))}</strong><span class="visit-meta">${esc(source)} · ${esc(device)}</span>${activeGuestBadge(group)}</span><span class="visit-line-watched">${esc(watchedList(matchingVisits(group)))}${visitorLikes(matchingVisits(group))}</span></span><span class="visit-line-when"><span>${esc(stamp(s.started_at))}</span><span class="visit-meta">${number(count)} ${count===1?'visit':'visits'}</span></span><span class="arrow">${icon('chevron-right')}</span></button>`;
+        return `<button class="visit-card visit-line" data-session="${esc(group.key)}" aria-haspopup="dialog">${browserBadge(s.browser,s.os)}<span class="visit-line-main"><span class="visit-line-title"><strong>${esc(guestName(group))}</strong><span class="visit-meta">${esc(source)} · ${esc(device)}</span>${activeGuestBadge(group)}</span><span class="visit-line-watched"><span class="visit-line-text">${esc(watchedList(matchingVisits(group)))}</span>${visitorLikes(matchingVisits(group))}</span></span><span class="visit-line-when"><span>${esc(stamp(s.started_at))}</span><span class="visit-meta">${number(count)} ${count===1?'visit':'visits'}</span></span><span class="arrow">${icon('chevron-right')}</span></button>`;
     }).join('') : `<div class="empty"><strong>${all.length?'No visitors match these filters':'No visits recorded yet'}</strong>${all.length?'<br><button class="soft-button" data-clear="all">Clear filters</button>':''}</div>`;
     $('loadMore').hidden = guestVisible>=guests.length;
 
@@ -710,15 +710,19 @@ function readRoute() {
     window.AnalyticsSelect?.sync();
     setPeriod();setView(Object.hasOwn(viewMeta,url.hash.slice(1))?url.hash.slice(1):'overview',false,false);syncNavLinks();
 }
-function setView(next,focus=false,push=true) {
+// Each tab keeps its own scroll position when you come back to it from the tab bar.
+const viewScroll = {};
+function setView(next,focus=false,push=true,restore=false) {
     if(!Object.hasOwn(viewMeta,next))return;
     window.AnalyticsSelect?.close();
-    const changed=currentView!==next;currentView=next;
+    const changed=currentView!==next;
+    if(changed)viewScroll[currentView]=window.scrollY;
+    currentView=next;
     for(const link of $('viewNav').querySelectorAll('[data-view]')) {const on=link.dataset.view===next;if(on)link.setAttribute('aria-current','page');else link.removeAttribute('aria-current');$('view-'+link.dataset.view).hidden=!on;}
-    $('pageTitle').textContent=$('breadcrumb').textContent=viewMeta[next][0];
+    $('pageTitle').textContent=$('breadcrumb').textContent=$('mobileTitle').textContent=viewMeta[next][0];
     $('pageDescription').textContent=viewMeta[next][1];document.title=viewMeta[next][0]+' · ReelsFolio Analytics';
     if(push)writeRoute();
-    if(changed)window.scrollTo({top:0,behavior:'instant'});
+    if(changed)window.scrollTo({top:restore?viewScroll[next]||0:0,behavior:'instant'});
     if(focus)$('dashboardContent').focus({preventScroll:true});
 }
 async function unlock(secret) {
@@ -742,7 +746,10 @@ $('refreshBtn').onclick=$('retryBtn').onclick=()=>loadBoard().catch(reportError)
 $('lockBtn').onclick=$('lockMobile').onclick=lockRoom;
 document.querySelector('.skip-link').onclick=e=>{e.preventDefault();$('dashboardContent').focus();};
 $('ranges').onclick=e=>{const b=e.target.closest('[data-range]');if(!b||b.dataset.range===range)return;range=b.dataset.range;setPeriod();writeRoute();loadBoard().catch(reportError);};
-$('viewNav').onclick=e=>{const link=e.target.closest('[data-view]');if(!link||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();setView(link.dataset.view);};
+$('viewNav').onclick=e=>{const link=e.target.closest('[data-view]');if(!link||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;e.preventDefault();
+    // Tapping the tab you are on returns to its top, as in native apps.
+    if(link.dataset.view===currentView){window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});return;}
+    setView(link.dataset.view,false,true,true);};
 document.addEventListener('click',e=>{
     const go=e.target.closest('[data-go]'),project=e.target.closest('[data-project]'),source=e.target.closest('[data-source]'),session=e.target.closest('[data-session]'),clear=e.target.closest('[data-clear]');
     if(go){if(go.tagName==='A'&&(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey))return;e.preventDefault();setView(go.dataset.go,true);}
