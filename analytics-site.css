@@ -321,3 +321,18 @@ html.is-dark .overview-story .up { color: #9cc39f; }
 .bar-row.is-static { cursor: default; border-bottom: 1px solid var(--line); }
 .bar-row.is-static:last-child { border-bottom: 0; }
 .bar-row.is-static:hover .bar-label > span:first-child { text-decoration: none; }
+
+/* Smooth scrolling: no blur over moving content (costly on Android, worst in
+   Samsung Internet), a composited background layer, a legend row that is
+   reserved before its data arrives, and a visitor panel that keeps its scroll. */
+.filter-bar, .filter-bar.is-stuck { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: var(--paper) !important; }
+.theme-toggle { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: var(--paper) !important; }
+.analytics-environment { transform: translateZ(0); contain: strict; }
+.chart-legend.is-pending { visibility: hidden; }
+#recentVisitors .empty.is-reserved { min-height: 232px; margin: 0; padding-top: 14px; }
+.visit-dialog { overscroll-behavior: contain; }
+.visit-dialog::backdrop { -webkit-backdrop-filter: none; backdrop-filter: none; }
+body.detail-open { overflow: hidden; }
+@media (max-width: 800px), (hover: none) and (pointer: coarse) {
+    .sidebar { -webkit-backdrop-filter: none !important; backdrop-filter: none !important; background: var(--paper) !important; }
+}
