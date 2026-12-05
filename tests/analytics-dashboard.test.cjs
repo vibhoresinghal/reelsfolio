@@ -230,7 +230,7 @@ test('loading visualization retains missing measurements and uses a shared time 
 test('visitor like badges use the latest reaction across visits and omit removed likes',()=>{
     const app=dashboard();
     const html=app.run(`visitorLikes([{reactions:[{videoId:'t1v1',liked:true,ts:1,eventId:1},{videoId:'t1v2',liked:true,ts:1,eventId:2}]},{reactions:[{videoId:'t1v1',liked:false,ts:2,eventId:3}]}])`);
-    assert.match(html,/1 like/);
+    assert.match(html.replace(/<[^>]*>/g,''),/1 like/);
     assert.equal(app.run(`visitorLikes([{reactions:[{videoId:'landing',liked:true,ts:1},{videoId:'landing-video',liked:false,ts:2}]}])`),'');
     assert.equal(app.run('visitorLikes([{}])'),'');
 });

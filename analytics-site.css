@@ -422,3 +422,29 @@ html.is-dark { --heart: #ef7d69; }
 .watch-views { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .watch-views svg { width: 13px; height: 13px; flex-shrink: 0; }
 .watch-row:hover .watch-name { text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: .2em; }
+
+/* Sources and link clicks share the two-line row used by "What they watched". */
+.share-row { grid-template-columns: 28px minmax(0, 1fr) 14px !important; }
+.share-main { display: grid; gap: 8px; min-width: 0; }
+.share-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.share-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.share-count { display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0; font-size: 14px; color: var(--ink); white-space: nowrap; }
+.share-count svg { width: 13px; height: 13px; color: var(--muted); }
+.share-bottom { display: grid; grid-template-columns: minmax(0, 1fr) 46px; align-items: center; gap: 12px; }
+.share-bottom .bar-track { margin: 0 !important; }
+.share-pct { color: var(--muted); font-size: 12px; text-align: right; }
+.share-row:hover .share-name { text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: .2em; }
+.share-row.is-static:hover .share-name { text-decoration: none; }
+
+/* Visitor rows: icons instead of unit words. */
+.visit-count { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-size: 12px; }
+.visit-count svg { width: 12px; height: 12px; }
+.visit-line .visitor-likes { gap: 4px !important; color: var(--muted); }
+.visit-line-when { gap: 3px; }
+.visit-line { grid-template-columns: auto minmax(0, 1fr) 14px !important; }
+.visit-line-main { gap: 5px !important; }
+.visit-top, .visit-bottom { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.visit-bottom { align-items: center; }
+.visit-when { flex-shrink: 0; color: var(--muted); font-size: 13px; white-space: nowrap; }
+.visit-line-watched { min-width: 0; }
+.visit-count { flex-shrink: 0; }
