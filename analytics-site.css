@@ -409,3 +409,16 @@ html.is-dark { --heart: #ef7d69; }
     .project-table td .project-likes { gap: 4px !important; }
     .project-table td[data-label="Watch time"] { padding-left: 8px !important; }
 }
+
+/* "What they watched": name and total time on one line; the bar and a
+   fixed-width view count below, so every bar ends at the same point. */
+.watch-row { grid-template-columns: auto minmax(0, 1fr) !important; }
+.watch-main { display: grid; gap: 8px; min-width: 0; }
+.watch-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; min-width: 0; }
+.watch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+.watch-time { flex-shrink: 0; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.watch-bottom { display: grid; grid-template-columns: minmax(0, 1fr) 46px; align-items: center; gap: 12px; }
+.watch-bottom .bar-track { margin: 0 !important; }
+.watch-views { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.watch-views svg { width: 13px; height: 13px; flex-shrink: 0; }
+.watch-row:hover .watch-name { text-decoration: underline; text-decoration-color: var(--link-line); text-underline-offset: .2em; }
