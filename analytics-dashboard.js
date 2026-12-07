@@ -591,13 +591,16 @@ function eventText(event) {
         case 'video_heartbeat': return `Watched ${clipName(p.videoId)} for ${watchLabel(p.seconds)}`;
         case 'like_toggle': return `${p.liked?'Liked':'Unliked'} ${clipName(p.videoId)}`;
         case 'outbound_click': return `Clicked ${p.label||'a link'}`;
+        case 'case_open': return `Opened the ${p.label||'case study'} case study`;
+        case 'case_chapter': return `Read on to ${p.label||'the next chapter'}`;
+        case 'case_close': return `Closed the case study after ${watchLabel(p.seconds)}`;
         case 'tab_visit': return `Explored ${CATEGORIES[p.category]||p.category||'another category'}`;
         case 'grid_open': return 'Opened the former grid view';
         default: return String(event.action||'Activity').replace(/_/g,' ');
     }
 }
 function activityIcon(action) {
-    return icon(({session_start:'enter',video_view:'play',video_heartbeat:'clock',like_toggle:'heart',outbound_click:'arrow-up-right',tab_visit:'projects',grid_open:'overview'})[action] || 'clock');
+    return icon(({session_start:'enter',video_view:'play',video_heartbeat:'clock',like_toggle:'heart',outbound_click:'arrow-up-right',case_open:'document',case_chapter:'document',case_close:'clock',tab_visit:'projects',grid_open:'overview'})[action] || 'clock');
 }
 
 // Merge only consecutive playback records for the same project. Other actions,

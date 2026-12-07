@@ -29,6 +29,9 @@ const ALLOWED_ACTIONS = new Set([
     'tab_visit',
     'grid_open',
     'outbound_click',
+    'case_open',
+    'case_chapter',
+    'case_close',
 ]);
 
 const LIKES_DOC = '__counts';
@@ -37,6 +40,7 @@ let likesMemo = { value: null, at: 0 };
 let kvImportDone = false;
 
 const PAYLOAD_KEYS = new Set([
+    'chapter',
     'videoId',
     'category',
     'liked',

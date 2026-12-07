@@ -17,8 +17,8 @@
     <script defer src="dither-background.js?v=21"></script>
     <script defer src="animation-visibility.js"></script>
     <script defer src="volume-control.js?v=2"></script>
-    <link rel="stylesheet" href="case-popup.css?v=2">
-    <script defer src="case-popup.js?v=1"></script>
+    <link rel="stylesheet" href="case-popup.css?v=3">
+    <script defer src="case-popup.js?v=2"></script>
 
     <!-- Preconnect to external domains -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://img.vibhoresinghal.com" crossorigin>
 
     <!-- Preload critical resources -->
-    <link rel="preload" href="videos.json" as="fetch" crossorigin>
+    <link rel="preload" href="videos.json?v=2" as="fetch" crossorigin>
 
     <!-- Favicon -->
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -3766,6 +3766,8 @@
             if (!link || link.classList.contains('is-placeholder')) return;
             const href = link.getAttribute('href') || '';
             if (!href || href === '#') return;
+            // A case study that opens in the popup is not a click away from the site: the popup reports it.
+            if (link.hasAttribute('data-case-popup') && !event.button && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) return;
             const label = link.classList.contains('landing-resume-action') ? 'resume'
                 : link.classList.contains('landing-linkedin-action') ? 'linkedin'
                 : link.classList.contains('landing-x-action') ? 'x'
@@ -3849,7 +3851,7 @@
         // Initialize
         async function initApp() {
             try {
-                const response = await fetch('videos.json');
+                const response = await fetch('videos.json?v=2')  // bump with the preload above whenever videos.json changes;
                 videosData = rewriteMediaTree(await response.json());
                 applyMediaOriginPreconnects();
 
@@ -4093,7 +4095,7 @@
                                 <div class="content-info-left">
                                     ${video.description ? `<p class="content-desc">${video.description}</p>` : ''}
                                     ${video.title ? `<h2 class="content-title">${formatProjectTitle(video.title)}</h2>` : ''}
-                                    ${video.link ? `<a class="content-link" href="${video.link.url}"${video.link.popup ? ` data-case-popup="${encodeURIComponent(JSON.stringify(video.link.chapters || [{ title: video.title, url: video.link.url }]))}"` : ''} target="_blank" rel="noopener noreferrer"><span class="content-link-inner">${video.link.icon === 'arrow' ? `${video.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>` : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M19.902 4.098a3.75 3.75 0 00-5.304 0l-4.5 4.5a3.75 3.75 0 001.035 6.037.75.75 0 01-.646 1.353 5.25 5.25 0 01-1.449-8.45l4.5-4.5a5.25 5.25 0 117.424 7.424l-1.757 1.757a.75.75 0 11-1.06-1.06l1.757-1.757a3.75 3.75 0 000-5.304zm-7.389 4.267a.75.75 0 011-.353 5.25 5.25 0 011.449 8.45l-4.5 4.5a5.25 5.25 0 11-7.424-7.424l1.757-1.757a.75.75 0 111.06 1.06l-1.757 1.757a3.75 3.75 0 105.304 5.304l4.5-4.5a3.75 3.75 0 00-1.035-6.037.75.75 0 01-.354-1z" clip-rule="evenodd" /></svg>${video.link.text}`}</span></a>` : ''}
+                                    ${video.link ? `<a class="content-link" href="${video.link.url}"${video.link.popup ? ` data-case-popup="${encodeURIComponent(JSON.stringify(video.link.chapters || [{ title: video.title, url: video.link.url }]))}" data-case-label="${video.title.replace(/"/g, '&quot;')}" data-case-video="${video.id}"` : ''} target="_blank" rel="noopener noreferrer"><span class="content-link-inner">${video.link.icon === 'expand' ? `${video.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4H20v5.5M20 4l-6.5 6.5M9.5 20H4v-5.5M4 20l6.5-6.5"/></svg>` : video.link.icon === 'arrow' ? `${video.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>` : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M19.902 4.098a3.75 3.75 0 00-5.304 0l-4.5 4.5a3.75 3.75 0 001.035 6.037.75.75 0 01-.646 1.353 5.25 5.25 0 01-1.449-8.45l4.5-4.5a5.25 5.25 0 117.424 7.424l-1.757 1.757a.75.75 0 11-1.06-1.06l1.757-1.757a3.75 3.75 0 000-5.304zm-7.389 4.267a.75.75 0 011-.353 5.25 5.25 0 011.449 8.45l-4.5 4.5a5.25 5.25 0 11-7.424-7.424l1.757-1.757a.75.75 0 111.06 1.06l-1.757 1.757a3.75 3.75 0 105.304 5.304l4.5-4.5a3.75 3.75 0 00-1.035-6.037.75.75 0 01-.354-1z" clip-rule="evenodd" /></svg>${video.link.text}`}</span></a>` : ''}
                                 </div>
                                 
                                 <div class="video-frame" data-tap-video="${video.id}">
@@ -6579,7 +6581,7 @@
                 titleEl.textContent = videoData.title || 'Project details';
                 let html = '<div class="info-panel-header">';
                 if (videoData.description) html += `<p class="info-panel-desc">${videoData.description}</p>`;
-                if (videoData.link) html += `<a class="info-panel-link" href="${videoData.link.url}"${videoData.link.popup ? ` data-case-popup="${encodeURIComponent(JSON.stringify(videoData.link.chapters || [{ title: videoData.title, url: videoData.link.url }]))}"` : ''} target="_blank" rel="noopener noreferrer">${videoData.link.icon === 'arrow' ? `${videoData.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>` : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M19.902 4.098a3.75 3.75 0 00-5.304 0l-4.5 4.5a3.75 3.75 0 001.035 6.037.75.75 0 01-.646 1.353 5.25 5.25 0 01-1.449-8.45l4.5-4.5a5.25 5.25 0 117.424 7.424l-1.757 1.757a.75.75 0 11-1.06-1.06l1.757-1.757a3.75 3.75 0 000-5.304zm-7.389 4.267a.75.75 0 011-.353 5.25 5.25 0 011.449 8.45l-4.5 4.5a5.25 5.25 0 11-7.424-7.424l1.757-1.757a.75.75 0 111.06 1.06l-1.757 1.757a3.75 3.75 0 105.304 5.304l4.5-4.5a3.75 3.75 0 00-1.035-6.037.75.75 0 01-.354-1z" clip-rule="evenodd" /></svg>${videoData.link.text}`}</a>`;
+                if (videoData.link) html += `<a class="info-panel-link" href="${videoData.link.url}"${videoData.link.popup ? ` data-case-popup="${encodeURIComponent(JSON.stringify(videoData.link.chapters || [{ title: videoData.title, url: videoData.link.url }]))}" data-case-label="${videoData.title.replace(/"/g, '&quot;')}" data-case-video="${videoData.id}"` : ''} target="_blank" rel="noopener noreferrer">${videoData.link.icon === 'expand' ? `${videoData.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4H20v5.5M20 4l-6.5 6.5M9.5 20H4v-5.5M4 20l6.5-6.5"/></svg>` : videoData.link.icon === 'arrow' ? `${videoData.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>` : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M19.902 4.098a3.75 3.75 0 00-5.304 0l-4.5 4.5a3.75 3.75 0 001.035 6.037.75.75 0 01-.646 1.353 5.25 5.25 0 01-1.449-8.45l4.5-4.5a5.25 5.25 0 117.424 7.424l-1.757 1.757a.75.75 0 11-1.06-1.06l1.757-1.757a3.75 3.75 0 000-5.304zm-7.389 4.267a.75.75 0 011-.353 5.25 5.25 0 011.449 8.45l-4.5 4.5a5.25 5.25 0 11-7.424-7.424l1.757-1.757a.75.75 0 111.06 1.06l-1.757 1.757a3.75 3.75 0 105.304 5.304l4.5-4.5a3.75 3.75 0 00-1.035-6.037.75.75 0 01-.354-1z" clip-rule="evenodd" /></svg>${videoData.link.text}`}</a>`;
                 html += '</div>';
                 if (videoData.comments && videoData.comments.length > 0) {
                     html += '<p class="info-panel-comments-heading">Highlights</p>';

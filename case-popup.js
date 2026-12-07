@@ -42,8 +42,9 @@
         window.addEventListener('resize', fit);
         chaptersEl = popup.querySelector('.case-popup-chapters');
         openLink = popup.querySelector('.case-popup-open');
-        popup.querySelector('.case-popup-backdrop').addEventListener('click', close);
-        popup.querySelector('.case-popup-close').addEventListener('click', close);
+        popup.querySelector('.case-popup-backdrop').addEventListener('click', () => close());
+        popup.querySelector('.case-popup-close').addEventListener('click', () => close());
+        window.addEventListener('popstate', () => { if (inHistory) close(true); });
         chaptersEl.addEventListener('click', event => {
             const tab = event.target.closest('.case-popup-chapter');
             if (tab) go(Number(tab.dataset.index), true);
@@ -96,7 +97,13 @@
             else tab.removeAttribute('aria-current');
         });
         openLink.href = chapters[index].url;
-        if (popup.classList.contains('is-open')) load(index + 1);  // have the next chapter waiting below
+        if (popup.classList.contains('is-open')) {
+            load(index + 1);  // have the next chapter waiting below
+            if (index > visit.furthest) {
+                visit.furthest = index;
+                report('case_chapter', {label: chapters[index].title || '', chapter: index + 1, videoId: visit.videoId});
+            }
+        }
     }
 
     // Chapters load one ahead of the reader, not all at once.
@@ -140,17 +147,25 @@
             if (direction < 0 || left() <= 2 || Math.abs(win.scrollY - restedY) < 8) { restedAt = 0; move(direction); }
             else { restedAt = now; restedY = win.scrollY; }
         }, {passive: true});
-        let startY = null, startScroll = 0, startDirection = 0;
+        // Touch. A swipe counts as asking for the neighbouring chapter when it starts with the page already at (or
+        // close to) that end, and the finger then travels well past whatever the page still had left to scroll.
+        let startY = null, startScroll = 0, nearTop = false, nearEnd = false;
         win.addEventListener('touchstart', event => {
+            if (event.touches.length !== 1) { startY = null; return; }
             startY = event.touches[0].clientY;
             startScroll = win.scrollY;
-            startDirection = (near(-1) ? -1 : 0) || (near(1) ? 1 : 0);
+            nearTop = near(-1);
+            nearEnd = near(1);
         }, {passive: true});
         win.addEventListener('touchmove', event => {
-            if (startY === null || !startDirection) return;
+            if (startY === null) return;
             const pulled = startY - event.touches[0].clientY;  // positive: finger moved up, the page wants to go down
-            if (Math.abs(pulled) > 70 && Math.sign(pulled) === startDirection && Math.abs(win.scrollY - startScroll) < 8) { startY = null; move(startDirection); }
+            const direction = Math.sign(pulled);
+            if (!direction || !(direction < 0 ? nearTop : nearEnd)) return;
+            const beyond = Math.abs(pulled) - Math.abs(win.scrollY - startScroll);  // finger travel the page did not follow
+            if (beyond > 64) { startY = null; move(direction); }
         }, {passive: true});
+        win.addEventListener('touchend', () => { startY = null; }, {passive: true});
     }
 
     // Runs each time a frame lands on a page, including when the reader follows a link inside it.
@@ -192,6 +207,14 @@
     const still = matchMedia('(prefers-reduced-motion: reduce)');
     const OPEN = 1150, CLOSE = 800;
     let run = 0, preparedKey = '', origin = null;
+
+    // What the visitor did with a case study goes to the site's own analytics: that it was opened, each further
+    // chapter reached, and how long it was open. The page defines trackEvent; without it nothing is reported.
+    const report = (action, data) => { try { window.trackEvent?.(action, data); } catch {} };
+    const visit = {label: '', videoId: '', since: 0, furthest: 0};
+    // Opening adds a step to the browser's history, so that Back (the button on a phone, most of all) closes the
+    // case study and does not leave the reels.
+    let inHistory = false;
 
     // The screen is drawn the way the reels' background is, so the window reads as a piece of the same surface:
     //  - the same ordered (Bayer 8x8) dither on the same 2.5px dot grid;
@@ -416,6 +439,9 @@
         document.body.classList.add('case-popup-open');
         popup.classList.remove('is-closing', 'is-paper');
         popup.classList.add('is-open');
+        Object.assign(visit, {label: trigger?.dataset?.caseLabel || chapters[0].title || '', videoId: trigger?.dataset?.caseVideo || '', since: performance.now(), furthest: current});
+        report('case_open', {label: visit.label, videoId: visit.videoId, chapter: current + 1});
+        if (!inHistory) { try { history.pushState({casePopup: true}, ''); inHistory = true; } catch {} }
         if (frames[current]) wake(frames[current]);
         windowEl.focus({preventScroll: true});
         setTimeout(() => { if (token === run) load(current + 1); }, OPEN + 400);  // the next chapter, once the window has settled
@@ -426,9 +452,12 @@
         reveal(token);
     }
 
-    function close() {
+    function close(viaBack) {
         if (!popup || !popup.classList.contains('is-open') || popup.classList.contains('is-closing')) return;
         const token = ++run;
+        report('case_close', {label: visit.label, videoId: visit.videoId, chapter: visit.furthest + 1, seconds: (performance.now() - visit.since) / 1000});
+        // Closed some other way than Back: take the history step back out, so Back is not left pointing at nothing.
+        if (inHistory) { inHistory = false; if (viaBack !== true) { try { history.back(); } catch {} } }
         const finish = () => {
             if (token !== run) return;
             popup.classList.remove('is-open', 'is-closing', 'is-paper');
@@ -500,5 +529,5 @@
         if (event.key !== 'Tab') event.stopImmediatePropagation();
     }, true);
 
-    window.CasePopup = {open, close};
+    window.CasePopup = {open, close: () => close()};
 })();
