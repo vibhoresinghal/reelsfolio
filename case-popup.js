@@ -1,0 +1,504 @@
+// Case study popup. A project link marked with data-case-popup opens its case study in a rounded window over
+// the reels instead of a new tab. One link can carry several chapters (case studies read one after another):
+// they are stacked into one scroll, with tabs in the bar to jump between them.
+(() => {
+    const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>';
+    const CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
+    const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
+
+    // The case studies live on the same site as the reels. On a local preview, read them from the local copy
+    // so the popup can still tidy the page it shows.
+    const resolve = url => {
+        const u = new URL(url, location.href);
+        if (isLocal && u.hostname === 'vibhoresinghal.com') { u.protocol = location.protocol; u.host = location.host; }
+        return u;
+    };
+    const samePage = (a, b) => a.origin === b.origin && a.pathname.replace(/index\.html$/, '') === b.pathname.replace(/index\.html$/, '');
+
+    let popup, stage, windowEl, scroller, chaptersEl, openLink, watcher, chapters = [], frames = [], current = 0, lastFocus = null, paused = [];
+
+    function build() {
+        popup = document.createElement('div');
+        popup.className = 'case-popup';
+        popup.setAttribute('role', 'dialog');
+        popup.setAttribute('aria-modal', 'true');
+        popup.setAttribute('aria-label', 'Case study');
+        popup.innerHTML = `
+            <div class="case-popup-backdrop"></div>
+            <div class="case-popup-stage">
+                <div class="case-popup-window" tabindex="-1"><div class="case-popup-scroll"></div><div class="case-popup-veil"><canvas class="case-popup-dither"></canvas><canvas class="case-popup-mat"></canvas><p class="case-popup-veil-title"></p></div></div>
+                <div class="case-popup-rail">
+                    <div class="case-popup-actions">
+                        <button class="case-popup-btn case-popup-close" type="button" aria-label="Close" data-tip="Close">${CROSS}</button>
+                        <a class="case-popup-btn case-popup-open" target="_blank" rel="noopener" aria-label="Open in a new tab" data-tip="Open in a new tab">${ARROW}</a>
+                    </div>
+                    <div class="case-popup-chapters" role="group" aria-label="Chapters"></div>
+                </div>
+            </div>`;
+        document.body.append(popup);
+        stage = popup.querySelector('.case-popup-stage');
+        windowEl = popup.querySelector('.case-popup-window');
+        scroller = popup.querySelector('.case-popup-scroll');
+        window.addEventListener('resize', fit);
+        chaptersEl = popup.querySelector('.case-popup-chapters');
+        openLink = popup.querySelector('.case-popup-open');
+        popup.querySelector('.case-popup-backdrop').addEventListener('click', close);
+        popup.querySelector('.case-popup-close').addEventListener('click', close);
+        chaptersEl.addEventListener('click', event => {
+            const tab = event.target.closest('.case-popup-chapter');
+            if (tab) go(Number(tab.dataset.index), true);
+        });
+        // The chapter that fills the window is the current one.
+        watcher = new IntersectionObserver(entries => {
+            for (const entry of entries) if (entry.isIntersecting) mark(frames.findIndex(frame => frame.parentElement === entry.target));
+        }, {root: scroller, threshold: 0.6});
+    }
+
+    // The case studies are composed for a laptop screen. So the window keeps a laptop's proportions, as large as the
+    // screen allows, and the page inside is laid out at a laptop's width and scaled to fill it. A MacBook and a 4K
+    // monitor then show the same composition at different sizes, not a small page lost in a big frame.
+    const DESIGN_WIDTH = 1320, SHAPE = 1.65, NARROW = 760;
+    const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+    function fit() {
+        const vw = window.innerWidth, vh = window.innerHeight;
+        if (vw <= NARROW) {  // phones: the style sheet fills the screen, and the page is shown at its own size
+            stage.style.width = stage.style.height = '';
+            popup.style.setProperty('--case-zoom', 1);
+            popup.style.setProperty('--case-ui', 1);
+            return;
+        }
+        // The controls grow with the screen too, up to half as big again, so they do not look lost beside a large window.
+        const height = vh - 2 * clamp(vh * 0.045, 16, 72);
+        const ui = clamp(height * 1.65 / DESIGN_WIDTH, 1, 1.5);
+        const rail = 48 * ui + 14;
+        popup.style.setProperty('--case-ui', ui.toFixed(3));
+        const width = Math.min(vw - 2 * clamp(vw * 0.03, 16, 64) - rail, height * SHAPE);
+        // Whole pixels, and centred on whole pixels, so the window's edges and the mat's lines stay sharp.
+        const even = (size, room) => { const whole = Math.round(size); return (room - whole) % 2 ? whole - 1 : whole; };
+        stage.style.width = `${even(width + rail, vw)}px`;
+        stage.style.height = `${even(height, vh)}px`;
+        popup.style.setProperty('--case-radius', `${Math.round(clamp(height * 0.036, 22, 44))}px`);
+        // Never below 0.8, so text stays readable in a small window; the page just gets a narrower layout there.
+        popup.style.setProperty('--case-zoom', Math.max(width / DESIGN_WIDTH, 0.8).toFixed(4));
+    }
+
+    function renderChapters() {
+        chaptersEl.hidden = chapters.length < 2;
+        chaptersEl.innerHTML = chapters.length < 2 ? '' : chapters.map((c, i) =>
+            `<button class="case-popup-chapter" type="button" data-index="${i}" aria-label="${(c.title || '').replace(/"/g, '&quot;')}" data-tip="${(c.title || '').replace(/"/g, '&quot;')}">${i + 1}</button>`).join('');
+    }
+
+    function mark(index) {
+        if (index < 0) return;
+        current = index;
+        chaptersEl.querySelectorAll('.case-popup-chapter').forEach((tab, i) => {
+            if (i === index) tab.setAttribute('aria-current', 'true');
+            else tab.removeAttribute('aria-current');
+        });
+        openLink.href = chapters[index].url;
+        if (popup.classList.contains('is-open')) load(index + 1);  // have the next chapter waiting below
+    }
+
+    // Chapters load one ahead of the reader, not all at once.
+    function load(index) {
+        const frame = frames[index];
+        if (frame && !frame.dataset.loading) { frame.dataset.loading = '1'; frame.src = resolve(chapters[index].url).href; }
+    }
+
+    // Each chapter is its own page in its own frame, stacked in one scrolling column that snaps frame to frame.
+    // A page scrolls inside its frame; at its end the browser hands the scroll to the column, which brings up
+    // the next chapter. Scrolling back up at the top of a chapter returns to the end of the one before.
+    function go(index, fromStart) {
+        load(index);
+        const frame = frames[index];
+        if (fromStart) { try { frame.contentWindow.scrollTo(0, 0); } catch {} }
+        scroller.scrollTo({top: frame.parentElement.offsetTop, behavior: 'smooth'});
+    }
+
+    // Browsers do not always pass a scroll from a framed page to the column around it, so the popup does it:
+    // a wheel or a swipe that pushes past the top or the end of a chapter moves to the chapter before or after.
+    // The end of a case study has a pull of its own (the page recentres its live prototype), so "at the end" means
+    // near it and no longer moving, not only resting on the last pixel.
+    let movedAt = 0;
+    function handOff(win, index) {
+        const left = () => win.document.documentElement.scrollHeight - win.innerHeight - win.scrollY;
+        const near = direction => direction < 0 ? win.scrollY <= 1 : left() < win.innerHeight * 0.6;
+        const move = direction => {
+            const target = index + direction, now = performance.now();
+            if (target < 0 || target >= chapters.length || now - movedAt < 900) return;
+            movedAt = now;
+            go(target, false);
+        };
+        // Arriving at the end mid-fling is not a request for the next chapter: the reader has to push again from rest.
+        let restedAt = 0, restedDirection = 0, restedY = 0;
+        win.addEventListener('wheel', event => {
+            if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || Math.abs(event.deltaY) <= 4) return;
+            const direction = Math.sign(event.deltaY), now = performance.now();
+            if (!near(direction)) { restedAt = 0; return; }
+            if (!restedAt || restedDirection !== direction) { restedAt = now; restedDirection = direction; restedY = win.scrollY; return; }
+            if (now - restedAt < 350) return;
+            if (direction < 0 || left() <= 2 || Math.abs(win.scrollY - restedY) < 8) { restedAt = 0; move(direction); }
+            else { restedAt = now; restedY = win.scrollY; }
+        }, {passive: true});
+        let startY = null, startScroll = 0, startDirection = 0;
+        win.addEventListener('touchstart', event => {
+            startY = event.touches[0].clientY;
+            startScroll = win.scrollY;
+            startDirection = (near(-1) ? -1 : 0) || (near(1) ? 1 : 0);
+        }, {passive: true});
+        win.addEventListener('touchmove', event => {
+            if (startY === null || !startDirection) return;
+            const pulled = startY - event.touches[0].clientY;  // positive: finger moved up, the page wants to go down
+            if (Math.abs(pulled) > 70 && Math.sign(pulled) === startDirection && Math.abs(win.scrollY - startScroll) < 8) { startY = null; move(startDirection); }
+        }, {passive: true});
+    }
+
+    // Runs each time a frame lands on a page, including when the reader follows a link inside it.
+    function onFrameLoad(event) {
+        const frame = event.currentTarget, index = frames.indexOf(frame);
+        if (frame.src === 'about:blank' || index < 0) return;
+        frame.classList.add('is-ready');
+        let doc;
+        try { doc = frame.contentDocument; } catch {}
+        if (!doc || !doc.body || !frame.contentWindow.location.href.startsWith('http')) return;  // another site: leave it as it is
+        if (!samePage(resolve(chapters[index].url), new URL(frame.contentWindow.location.href))) return;
+        if (index === 0) popup.classList.toggle('is-dark', doc.documentElement.classList.contains('is-dark'));
+        const last = index === chapters.length - 1;
+        // The popup has its own bar, so the page's own header goes: its links would lead away from the reels.
+        // Between chapters the page's footer goes too, and the end of the page hands the scroll on to the column.
+        const style = doc.createElement('style');
+        style.textContent = '.top{visibility:hidden;pointer-events:none}html,body{overscroll-behavior:auto}html{scrollbar-width:none}html::-webkit-scrollbar{display:none}' + (last ? '' : '.foot{display:none}');
+        doc.head.append(style);
+        handOff(frame.contentWindow, index);
+        const next = doc.querySelector('a.next');
+        if (!next) return;
+        if (last) { next.remove(); return; }
+        // The page's "next project" card becomes the seam between chapters.
+        next.href = resolve(chapters[index + 1].url).href;
+        const label = next.querySelector('.next-label');
+        if (label) label.textContent = `Keep scrolling · ${index + 2} of ${chapters.length}`;
+        next.addEventListener('click', click => {
+            if (click.button !== 0 || click.metaKey || click.ctrlKey || click.shiftKey) return;
+            click.preventDefault();
+            go(index + 1, true);
+        });
+    }
+
+    // Opening and closing. The reels are a dark, dithered surface ruled like a cutting mat; a case study is plain
+    // light paper. So the window does not pop in. It arrives as a piece of the reels' own material (the section's
+    // dark colour, ruled with mat lines), and that material then turns to paper through a dither screen: cell by
+    // cell, in a wave that spreads from the button that was pressed. Closing sends the wave back the other way.
+    // The case study is set up ahead of time, while its reel is on screen, so none of this waits on loading.
+    const still = matchMedia('(prefers-reduced-motion: reduce)');
+    const OPEN = 1150, CLOSE = 800;
+    let run = 0, preparedKey = '', origin = null;
+
+    // The screen is drawn the way the reels' background is, so the window reads as a piece of the same surface:
+    //  - the same ordered (Bayer 8x8) dither on the same 2.5px dot grid;
+    //  - light as a few dithered tonal steps of the section's own glow colour, worked out as the background does;
+    //  - the cutting mat itself: the reels' real mat drawing, copied and kept in register with the one behind.
+    const BAYER = [0, 32, 8, 40, 2, 34, 10, 42, 48, 16, 56, 24, 50, 18, 58, 26, 12, 44, 4, 36, 14, 46, 6, 38, 60, 28, 52, 20, 62, 30, 54, 22,
+        3, 35, 11, 43, 1, 33, 9, 41, 51, 19, 59, 27, 49, 17, 57, 25, 15, 47, 7, 39, 13, 45, 5, 37, 63, 31, 55, 23, 61, 29, 53, 21];
+    const DOT = 2.5;      // the reels' dither dot, in CSS pixels
+    const STEPS = 3;      // tonal steps of the light, as in the reels
+    const BAND = 0.5;     // width of the dithered edge where mat turns to paper, as a share of the whole distance
+    const FORM = 0.34;    // width of the dithered edge where the mat itself forms, out ahead
+    const GAP = 0.62;     // how far the forming edge runs ahead of the turning one (must be more than FORM)
+    const GLOW = 0.5;     // reach of the light that runs ahead of that edge, in the same measure
+    const HOLD = GAP / (1 + BAND + GAP);  // the point in the wave where the mat is whole and no paper has begun
+    const dither = {target: 0, canvas: null, ctx: null, image: null, far: null, bayer: null, tones: null, cols: 0, rows: 0, at: 0, raf: 0,
+        mat: null, matCtx: null, lines: null};
+    const whole = {image: null, key: ''};  // the reels' mat drawing as a picture, for the whole screen
+
+    function colourOf(value, fallback) {
+        const probe = document.createElement('canvas').getContext('2d');
+        probe.fillStyle = fallback;
+        probe.fillStyle = value || fallback;
+        probe.fillRect(0, 0, 1, 1);
+        return probe.getImageData(0, 0, 1, 1).data;
+    }
+
+    // Copy the reels' cutting mat (its painted lines, ticks and labels) into a picture.
+    function drawMat() {
+        const source = document.querySelector('.bg-grid-cutting-mat');
+        const key = `${innerWidth}x${innerHeight}`;
+        if (!source || whole.key === key) return;
+        whole.key = key;
+        const copy = source.cloneNode(false);
+        for (const group of source.children) {
+            if (group.matches('g[stroke^="#"], g[fill^="#"]')) copy.append(group.cloneNode(true));
+        }
+        copy.removeAttribute('class');
+        copy.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+        copy.setAttribute('width', innerWidth);
+        copy.setAttribute('height', innerHeight);
+        const picture = new Image();
+        picture.onload = () => { if (whole.key === key) { whole.image = picture; if (popup?.classList.contains('is-open')) cutMat(); } };
+        picture.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+    }
+
+    // Cut the window's piece out of that picture, in the section's mat colour and at the mat's own strength.
+    function cutMat() {
+        if (!whole.image || !dither.mat) return;
+        const win = windowEl.getBoundingClientRect(), layer = document.getElementById('bgLayer');
+        const style = layer ? getComputedStyle(layer) : null;
+        const scale = dither.sharp;
+        dither.lines ||= document.createElement('canvas');
+        dither.lines.width = dither.mat.width;
+        dither.lines.height = dither.mat.height;
+        const ctx = dither.lines.getContext('2d');
+        ctx.globalAlpha = parseFloat(style?.getPropertyValue('--mat-grid-opacity')) || 0.29;
+        ctx.drawImage(whole.image, -win.left * scale, -win.top * scale, innerWidth * scale, innerHeight * scale);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-in';
+        ctx.fillStyle = style?.getPropertyValue('--mat-line-color').trim() || '#f2dbcf';
+        ctx.fillRect(0, 0, dither.lines.width, dither.lines.height);
+    }
+
+    // Lay the screen out for the window as it is now. Run once per opening or closing, not per frame.
+    function setDither(trigger) {
+        dither.canvas ||= popup.querySelector('.case-popup-dither');
+        dither.mat ||= popup.querySelector('.case-popup-mat');
+        const win = windowEl.getBoundingClientRect();
+        // The reels' dot, snapped to whole device pixels so no dot or line is smeared across two (smearing is what
+        // makes edges shimmer as they move). Coarser only if the window is vast.
+        const ratio = devicePixelRatio || 1;
+        const cell = Math.round(Math.max(DOT, Math.sqrt(win.width * win.height / 700000)) * ratio) / ratio;
+        const cols = Math.max(1, Math.ceil(win.width / cell)), rows = Math.max(1, Math.ceil(win.height / cell));
+        if (cols !== dither.cols || rows !== dither.rows) {
+            dither.canvas.width = dither.cols = cols;
+            dither.canvas.height = dither.rows = rows;
+            dither.ctx = dither.canvas.getContext('2d');
+            dither.image = dither.ctx.createImageData(cols, rows);
+            dither.far = new Float32Array(cols * rows);
+            dither.bayer = new Float32Array(cols * rows);
+            for (let y = 0, i = 0; y < rows; y++) for (let x = 0; x < cols; x++, i++) dither.bayer[i] = (BAYER[(y & 7) * 8 + (x & 7)] + 0.5) / 64;
+        }
+        dither.canvas.style.width = `${cols * cell}px`;
+        dither.canvas.style.height = `${rows * cell}px`;
+        const sharp = ratio * win.width * win.height > 6000000 / ratio ? 1 : ratio;  // device pixels, one for one
+        dither.mat.width = Math.ceil(cols * cell * sharp);
+        dither.mat.height = Math.ceil(rows * cell * sharp);
+        dither.mat.style.width = `${dither.mat.width / sharp}px`;
+        dither.mat.style.height = `${dither.mat.height / sharp}px`;
+        dither.sharp = sharp;
+        dither.matCtx = dither.mat.getContext('2d');
+        drawMat();
+        cutMat();
+
+        const box = trigger?.isConnected ? trigger.getBoundingClientRect() : null;
+        const seen = box && box.width && box.bottom > 0 && box.top < innerHeight;
+        const ox = seen ? (box.left + box.width / 2 - win.left) / cell : cols / 2;
+        const oy = seen ? (box.top + box.height / 2 - win.top) / cell : rows / 2;
+        const reach = Math.max(Math.hypot(ox, oy), Math.hypot(cols - ox, oy), Math.hypot(ox, rows - oy), Math.hypot(cols - ox, rows - oy));
+        dither.centre = [ox * cell, oy * cell];
+        dither.reach = reach * cell;
+        for (let y = 0, i = 0; y < rows; y++) for (let x = 0; x < cols; x++, i++) dither.far[i] = Math.hypot(x - ox, y - oy) / reach;
+
+        // The mat's colour is the section colour. Its lit colour is the section's own hue pushed bright and
+        // saturated, the recipe the reels' background uses for its glow; the tones run from one to the other.
+        const [r, g, b] = [...colourOf(getComputedStyle(document.documentElement).getPropertyValue('--active-bg-color').trim(), '#111')].map(v => v / 255);
+        const peak = Math.max(r, g, b, 0.035);
+        let lit = [r, g, b].map(v => Math.pow(v / peak, 1.25) * 0.72);
+        lit = lit.map((v, k) => v + ([0.83, 0.9, 0.94][k] - v) * 0.12);
+        dither.tones = new Uint8ClampedArray(65 * 3);
+        for (let level = 0; level <= 64; level++) {
+            const amount = level / 64 * 0.34;  // a little over the background's own strength (0.29), so the wave still reads
+            [r, g, b].forEach((v, k) => { dither.tones[level * 3 + k] = (v + (lit[k] - v) * amount) * 255; });
+        }
+    }
+
+    // Paint the screen with the wave at `at`: 0 is nothing there yet, 1 is all paper. Going out from the button a
+    // cell is, in turn: paper; mat turning to paper; lit mat; mat still forming out of nothing; nothing.
+    function paint(at) {
+        const {image, far, bayer, tones} = dither, data = image.data;
+        const front = at * (1 + BAND + GAP) - GAP;  // the turning edge; the forming edge runs GAP ahead of it
+        for (let i = 0, o = 0; i < far.length; i++, o += 4) {
+            const p = (front - far[i]) / BAND;
+            const threshold = bayer[i];
+            // Paper already, or not formed yet: either way this cell of the screen is clear.
+            if (p > threshold || (front + GAP - far[i]) / FORM <= threshold) { data[o + 3] = 0; continue; }
+            // Light on the mat: strongest at the turning edge, falling away ahead of it, in dithered tonal steps.
+            let light = 1 + p * BAND / GLOW;
+            light = light <= 0 ? 0 : light >= 1 ? 1 : light * light * (3 - 2 * light);
+            const stepped = Math.floor(light * STEPS + threshold) / STEPS;
+            const level = ((light + (stepped - light) * 0.88) * 64 + 0.5 | 0) * 3;
+            data[o] = tones[level]; data[o + 1] = tones[level + 1]; data[o + 2] = tones[level + 2]; data[o + 3] = 255;
+        }
+        dither.ctx.putImageData(image, 0, 0);
+        // The mat lines show only where there is mat.
+        const ctx = dither.matCtx, {width, height} = dither.mat;
+        ctx.globalCompositeOperation = 'source-over';
+        ctx.clearRect(0, 0, width, height);
+        if (dither.lines && at > 0 && at < 1) {
+            ctx.drawImage(dither.lines, 0, 0);
+            ctx.globalCompositeOperation = 'destination-in';
+            ctx.imageSmoothingEnabled = false;
+            ctx.drawImage(dither.canvas, 0, 0, width, height);
+        }
+        // The page sits under the screen, so it must be kept out of the part where nothing has formed yet: it is
+        // shown only inside the circle where the mat is already whole. Once everything is paper the limit goes.
+        const whole = (front + GAP - FORM) * dither.reach;
+        scroller.style.clipPath = at >= 1 ? '' : `circle(${Math.max(0, whole).toFixed(1)}px at ${dither.centre[0].toFixed(1)}px ${dither.centre[1].toFixed(1)}px)`;
+        dither.at = at;
+    }
+
+    function wave(to, duration, done) {
+        cancelAnimationFrame(dither.raf);
+        const from = dither.at, started = performance.now();
+        const ease = t => (1 - Math.cos(Math.PI * t)) / 2;  // eases in and out: no sudden start or stop
+        const step = now => {
+            const t = Math.min(1, (now - started) / duration);
+            paint(from + (to - from) * ease(t));
+            if (t < 1) dither.raf = requestAnimationFrame(step);
+            else done?.();
+        };
+        dither.raf = requestAnimationFrame(step);
+    }
+
+    // Turn the mat to paper, once the window is up and its page is there.
+    function reveal(token) {
+        if (token !== run || !popup.classList.contains('is-open') || popup.classList.contains('is-closing')) return;
+        // If the page is somehow not ready, the mat still forms, and waits whole until there is paper to turn to.
+        const target = popup.classList.contains('is-lit') ? 1 : HOLD;
+        if (dither.target === target) return;
+        dither.target = target;
+        wave(target, Math.max(200, OPEN * (target - dither.at)), () => { if (token === run && target === 1) popup.classList.add('is-paper'); });
+    }
+
+    // Build the frames for a link and start its first page, without showing anything.
+    function prepare(list) {
+        if (!popup) build();
+        const key = JSON.stringify(list);
+        if (key === preparedKey) return;
+        if (popup.classList.contains('is-open')) return;
+        preparedKey = key;
+        chapters = list;
+        renderChapters();
+        fit();
+        watcher.disconnect();
+        scroller.textContent = '';
+        popup.classList.remove('is-lit');
+        frames = chapters.map((chapter, i) => {
+            const frame = document.createElement('iframe');
+            frame.className = 'case-popup-frame';
+            frame.title = chapter.title || 'Case study';
+            frame.addEventListener('load', onFrameLoad);
+            if (i === 0) frame.addEventListener('load', () => { if (key === preparedKey) { popup.classList.add('is-lit'); rest(frame); reveal(run); } });
+            const slot = document.createElement('div');
+            slot.className = 'case-popup-slot';
+            slot.append(frame);
+            scroller.append(slot);
+            watcher.observe(slot);
+            return frame;
+        });
+        scroller.scrollTop = 0;
+        popup.querySelector('.case-popup-veil-title').textContent = chapters[0].title || '';
+        load(0);
+        mark(0);
+    }
+
+    // A page that is waiting out of sight should not be playing its recordings.
+    const videosIn = frame => { try { return [...frame.contentDocument.querySelectorAll('video')]; } catch { return []; } };
+    function rest(frame) { if (!popup.classList.contains('is-open')) videosIn(frame).forEach(video => video.pause()); }
+    function wake(frame) {
+        try { frame.contentDocument.querySelector('.story-stage video.is-on, .hero video')?.play().catch(() => {}); } catch {}
+    }
+
+    function open(list, trigger) {
+        prepare(list);
+        const token = ++run;
+        origin = trigger || null;
+        lastFocus = trigger || document.activeElement;
+        // Hold the reel while the case study is up, and pick it back up on close.
+        paused = [...document.querySelectorAll('video')].filter(video => !video.paused);
+        paused.forEach(video => video.pause());
+        document.body.classList.add('case-popup-open');
+        popup.classList.remove('is-closing', 'is-paper');
+        popup.classList.add('is-open');
+        if (frames[current]) wake(frames[current]);
+        windowEl.focus({preventScroll: true});
+        setTimeout(() => { if (token === run) load(current + 1); }, OPEN + 400);  // the next chapter, once the window has settled
+        if (still.matches) { popup.classList.add('is-paper'); return; }
+        setDither(origin);
+        paint(0);  // nothing yet
+        dither.target = 0;
+        reveal(token);
+    }
+
+    function close() {
+        if (!popup || !popup.classList.contains('is-open') || popup.classList.contains('is-closing')) return;
+        const token = ++run;
+        const finish = () => {
+            if (token !== run) return;
+            popup.classList.remove('is-open', 'is-closing', 'is-paper');
+            frames.forEach(frame => videosIn(frame).forEach(video => video.pause()));  // kept ready for next time, but quiet
+        };
+        popup.classList.add('is-closing');
+        popup.classList.remove('is-paper');
+        document.body.classList.remove('case-popup-open');
+        paused.forEach(video => video.play().catch(() => {}));
+        paused = [];
+        lastFocus?.focus?.({preventScroll: true});
+        if (still.matches) { finish(); return; }
+        // The paper turns back to mat and the mat unforms, both closing in on the button.
+        setDither(origin);
+        dither.target = 0;
+        wave(0, CLOSE, finish);
+    }
+
+    const listOf = link => {
+        try { const list = JSON.parse(decodeURIComponent(link.dataset.casePopup)); return Array.isArray(list) && list.length ? list : null; } catch { return null; }
+    };
+
+    document.addEventListener('click', event => {
+        const link = event.target.closest('a[data-case-popup]');
+        if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        const list = listOf(link);
+        if (!list) return;
+        event.preventDefault();
+        open(list, link);
+    });
+
+    // Getting ready early. A button that has been on screen for a moment has its case study set up in the
+    // background; pointing at it or touching it does the same at once.
+    const idle = window.requestIdleCallback || (callback => setTimeout(callback, 200));
+    const eager = event => {
+        const link = event.target.closest?.('a[data-case-popup]');
+        const list = link && listOf(link);
+        if (list) prepare(list);
+    };
+    document.addEventListener('pointerover', eager, {passive: true});
+    document.addEventListener('touchstart', eager, {passive: true});
+    document.addEventListener('focusin', eager);
+    const dwell = new WeakMap();
+    const inView = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+            clearTimeout(dwell.get(entry.target));
+            if (!entry.isIntersecting) continue;
+            dwell.set(entry.target, setTimeout(() => idle(() => {
+                const list = listOf(entry.target);
+                if (list && !popup?.classList.contains('is-open')) prepare(list);
+            }), 700));
+        }
+    }, {threshold: 0.9});
+    const seenLinks = new WeakSet();
+    let scan = 0;
+    const findLinks = () => {
+        scan = 0;
+        for (const link of document.querySelectorAll('a[data-case-popup]')) {
+            if (!seenLinks.has(link)) { seenLinks.add(link); inView.observe(link); }
+        }
+    };
+    new MutationObserver(() => { if (!scan) scan = setTimeout(findLinks, 400); }).observe(document.documentElement, {childList: true, subtree: true});
+    findLinks();
+
+    // While the popup is up the keyboard belongs to it: Escape closes, and nothing reaches the reels behind.
+    window.addEventListener('keydown', event => {
+        if (!popup || !popup.classList.contains('is-open')) return;
+        if (event.key === 'Escape') { event.preventDefault(); close(); }
+        if (event.key !== 'Tab') event.stopImmediatePropagation();
+    }, true);
+
+    window.CasePopup = {open, close};
+})();

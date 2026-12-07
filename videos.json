@@ -29,7 +29,11 @@
                     "link": {
                         "text": "View in detail",
                         "icon": "arrow",
-                        "url": "https://vibhoresinghal.com/case-studies/product-setup/"
+                        "popup": true,
+                        "url": "https://vibhoresinghal.com/case-studies/product-setup/",
+                        "chapters": [
+                            { "title": "Product setup", "url": "https://vibhoresinghal.com/case-studies/product-setup/" }
+                        ]
                     },
                     "comments": [
                         {
@@ -58,7 +62,13 @@
                     "link": {
                         "text": "View in detail",
                         "icon": "arrow",
-                        "url": "https://vibhoresinghal.com/case-studies/milestone-offers/"
+                        "popup": true,
+                        "url": "https://vibhoresinghal.com/case-studies/milestone-offers/",
+                        "chapters": [
+                            { "title": "Milestone offers", "url": "https://vibhoresinghal.com/case-studies/milestone-offers/" },
+                            { "title": "Recap 2026", "url": "https://vibhoresinghal.com/case-studies/recap-2026/" },
+                            { "title": "Valentine's Day", "url": "https://vibhoresinghal.com/case-studies/valentine/" }
+                        ]
                     },
                     "comments": [
                         {
