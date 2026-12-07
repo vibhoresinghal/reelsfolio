@@ -229,17 +229,19 @@
 .case-popup-btn:focus-visible::after,
 .case-popup-chapter:focus-visible::after { opacity: 1; transform: translate(0, -50%); }
 
-/* Narrow screens have no room beside the window, so the controls float over its top right corner. */
+/* Narrow screens have no room beside the window, and controls floating over it would sit on the page's title. So
+   they go in a row above it: the chapters on the left, close and open-in-a-new-tab on the right. */
 @media (max-width: 760px) {
-    .case-popup { padding: max(10px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom)); }
-    .case-popup-stage { display: block; }
-    .case-popup-window { border-radius: 22px; }
-    .case-popup-rail { position: absolute; top: 10px; right: 10px; display: flex; flex-direction: column; align-items: center; gap: 12px; height: auto; }
-    .case-popup-actions { gap: 8px; }
+    .case-popup { padding: max(8px, env(safe-area-inset-top)) 8px max(10px, env(safe-area-inset-bottom)); }
+    .case-popup-stage { flex-direction: column-reverse; align-items: stretch; gap: 8px; }
+    .case-popup-window { height: auto; min-height: 0; border-radius: 22px; }
+    .case-popup-rail { display: flex; flex-direction: row-reverse; justify-content: space-between; align-items: center; height: auto; padding: 0 2px; }
+    .case-popup-actions { flex-direction: row-reverse; gap: 8px; }
     .case-popup-btn { width: 40px; height: 40px; }
     .case-popup-btn svg { width: 16px; height: 16px; }
-    .case-popup-chapters { padding: 4px; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
+    .case-popup-chapters { flex-direction: row; padding: 4px; }
     .case-popup-chapter { width: 32px; height: 32px; font-size: 12px; }
+    .case-popup-btn::after, .case-popup-chapter::after { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
     .case-popup-backdrop, .case-popup-window, .case-popup-rail, .case-popup-veil, .case-popup-veil-title, .case-popup-frame, .case-popup-btn, .case-popup-chapter, .case-popup-btn::after, .case-popup-chapter::after { transition: none !important; }
