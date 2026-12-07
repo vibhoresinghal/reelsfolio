@@ -26,6 +26,11 @@
                     "bgColor": "#09121F",
                     "title": "Acquisition on PayZapp",
                     "description": "Redesigned the core app experience. Simplified onboarding and navigation. Reworked key user journeys.",
+                    "link": {
+                        "text": "View in detail",
+                        "icon": "arrow",
+                        "url": "https://vibhoresinghal.com/case-studies/product-setup/"
+                    },
                     "comments": [
                         {
                             "text": "Where does a first-time user hesitate? Exploring how clearer choices and a little guidance can make getting started feel less overwhelming.",
@@ -50,6 +55,11 @@
                     "bgColor": "#200F24",
                     "title": "Growth & Retention on PayZapp",
                     "description": "Designed growth and retention loops to keep people coming back after their first transaction.",
+                    "link": {
+                        "text": "View in detail",
+                        "icon": "arrow",
+                        "url": "https://vibhoresinghal.com/case-studies/milestone-offers/"
+                    },
                     "comments": [
                         {
                             "text": "Give people a reason to return.",
