@@ -571,6 +571,7 @@ async function handleOverview(url, env, headers) {
         load,
         localVisits,
         newLikes,
+        cases,
     ] = await env.ANALYTICS.batch([
         prepare('SELECT COUNT(*) AS n FROM sessions WHERE started_at >= ?').bind(since),
         prepare(`
@@ -659,6 +660,22 @@ async function handleOverview(url, env, headers) {
                 AND json_extract(payload, '$.videoId') IS NOT NULL
             GROUP BY videoId
         `).bind(since),
+        // Case studies opened from a reel: how often, by how many visits, how many of those went on past the
+        // first chapter, and how long one stayed open on average.
+        prepare(`
+            SELECT json_extract(payload, '$.videoId') AS videoId,
+                   MAX(CASE WHEN action = 'case_open' THEN json_extract(payload, '$.label') END) AS label,
+                   SUM(CASE WHEN action = 'case_open' THEN 1 ELSE 0 END) AS opens,
+                   COUNT(DISTINCT CASE WHEN action = 'case_open' THEN session_id END) AS visits,
+                   COUNT(DISTINCT CASE WHEN action = 'case_chapter' THEN session_id END) AS readOn,
+                   AVG(CASE WHEN action = 'case_close' THEN json_extract(payload, '$.seconds') END) AS seconds
+            FROM events
+            WHERE action IN ('case_open', 'case_chapter', 'case_close') AND ts >= ?
+            GROUP BY videoId
+            HAVING opens > 0
+            ORDER BY opens DESC
+            LIMIT 8
+        `).bind(since),
     ]);
 
     const watchRows = watch.results || [];
@@ -704,6 +721,14 @@ async function handleOverview(url, env, headers) {
             .map(([label, n]) => ({ label, n }))
             .sort((a, b) => b.n - a.n),
         outbound: outboundRows,
+        cases: (cases.results || []).map((row) => ({
+            videoId: row.videoId || '',
+            label: row.label || '',
+            opens: Number(row.opens) || 0,
+            visits: Number(row.visits) || 0,
+            readOn: Number(row.readOn) || 0,
+            seconds: row.seconds === null || row.seconds === undefined ? null : Math.round(Number(row.seconds)),
+        })),
         load: {
             load: load.results[0]?.load ? Math.round(load.results[0].load) : null,
         },

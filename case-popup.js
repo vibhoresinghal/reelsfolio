@@ -39,7 +39,11 @@
         stage = popup.querySelector('.case-popup-stage');
         windowEl = popup.querySelector('.case-popup-window');
         scroller = popup.querySelector('.case-popup-scroll');
-        window.addEventListener('resize', fit);
+        window.addEventListener('resize', () => {
+            fit();
+            // Mid-wave, the screen has to be laid out again for the new size, or it would finish in the old shape.
+            if (popup.classList.contains('is-open') && dither.cols && dither.at > 0 && dither.at < 1) { setDither(origin); paint(dither.at); }
+        });
         chaptersEl = popup.querySelector('.case-popup-chapters');
         openLink = popup.querySelector('.case-popup-open');
         popup.querySelector('.case-popup-backdrop').addEventListener('click', () => close());
@@ -98,7 +102,7 @@
         });
         openLink.href = chapters[index].url;
         if (popup.classList.contains('is-open')) {
-            load(index + 1);  // have the next chapter waiting below
+            if (!thrifty()) load(index + 1);  // have the next chapter waiting below
             if (index > visit.furthest) {
                 visit.furthest = index;
                 report('case_chapter', {label: chapters[index].title || '', chapter: index + 1, videoId: visit.videoId});
@@ -147,6 +151,7 @@
             if (direction < 0 || left() <= 2 || Math.abs(win.scrollY - restedY) < 8) { restedAt = 0; move(direction); }
             else { restedAt = now; restedY = win.scrollY; }
         }, {passive: true});
+        win.addEventListener('scroll', () => { if (near(1)) load(index + 1); }, {passive: true});  // in good time, whatever the connection
         // Touch. A swipe counts as asking for the neighbouring chapter when it starts with the page already at (or
         // close to) that end, and the finger then travels well past whatever the page still had left to scroll.
         let startY = null, startScroll = 0, nearTop = false, nearEnd = false;
@@ -215,6 +220,17 @@
     // Opening adds a step to the browser's history, so that Back (the button on a phone, most of all) closes the
     // case study and does not leave the reels.
     let inHistory = false;
+    // While the popup is up, everything else on the page is set aside for keyboards and screen readers.
+    let setAside = [];
+    function aside(on) {
+        if (on) {
+            setAside = [...document.body.children].filter(el => el !== popup && !el.inert && !['SCRIPT', 'STYLE', 'LINK'].includes(el.tagName));
+            setAside.forEach(el => { el.inert = true; });
+        } else {
+            setAside.forEach(el => { el.inert = false; });
+            setAside = [];
+        }
+    }
 
     // The screen is drawn the way the reels' background is, so the window reads as a piece of the same surface:
     //  - the same ordered (Bayer 8x8) dither on the same 2.5px dot grid;
@@ -437,6 +453,8 @@
         paused = [...document.querySelectorAll('video')].filter(video => !video.paused);
         paused.forEach(video => video.pause());
         document.body.classList.add('case-popup-open');
+        aside(true);
+        popup.setAttribute('aria-label', `Case study: ${trigger?.dataset?.caseLabel || chapters[0].title || ''}`.replace(/: $/, ''));
         popup.classList.remove('is-closing', 'is-paper');
         popup.classList.add('is-open');
         Object.assign(visit, {label: trigger?.dataset?.caseLabel || chapters[0].title || '', videoId: trigger?.dataset?.caseVideo || '', since: performance.now(), furthest: current});
@@ -444,7 +462,7 @@
         if (!inHistory) { try { history.pushState({casePopup: true}, ''); inHistory = true; } catch {} }
         if (frames[current]) wake(frames[current]);
         windowEl.focus({preventScroll: true});
-        setTimeout(() => { if (token === run) load(current + 1); }, OPEN + 400);  // the next chapter, once the window has settled
+        setTimeout(() => { if (token === run && !thrifty()) load(current + 1); }, OPEN + 400);  // the next chapter, once the window has settled
         if (still.matches) { popup.classList.add('is-paper'); return; }
         setDither(origin);
         paint(0);  // nothing yet
@@ -466,6 +484,7 @@
         popup.classList.add('is-closing');
         popup.classList.remove('is-paper');
         document.body.classList.remove('case-popup-open');
+        aside(false);
         paused.forEach(video => video.play().catch(() => {}));
         paused = [];
         lastFocus?.focus?.({preventScroll: true});
@@ -492,6 +511,9 @@
     // Getting ready early. A button that has been on screen for a moment has its case study set up in the
     // background; pointing at it or touching it does the same at once.
     const idle = window.requestIdleCallback || (callback => setTimeout(callback, 200));
+    // On a slow or metered connection nothing is fetched on the off-chance: a case study loads when its button is
+    // pointed at or touched, and a following chapter when the reader nears the end of the one before.
+    const thrifty = () => { const c = navigator.connection; return Boolean(c && (c.saveData || /(^|-)(2g|3g)$/.test(c.effectiveType || ''))); };
     const eager = event => {
         const link = event.target.closest?.('a[data-case-popup]');
         const list = link && listOf(link);
@@ -507,7 +529,7 @@
             if (!entry.isIntersecting) continue;
             dwell.set(entry.target, setTimeout(() => idle(() => {
                 const list = listOf(entry.target);
-                if (list && !popup?.classList.contains('is-open')) prepare(list);
+                if (list && !thrifty() && !popup?.classList.contains('is-open')) prepare(list);
             }), 700));
         }
     }, {threshold: 0.9});
@@ -522,11 +544,20 @@
     new MutationObserver(() => { if (!scan) scan = setTimeout(findLinks, 400); }).observe(document.documentElement, {childList: true, subtree: true});
     findLinks();
 
-    // While the popup is up the keyboard belongs to it: Escape closes, and nothing reaches the reels behind.
+    // While the popup is up the keyboard belongs to it: Escape closes, Tab goes round its own controls and the
+    // case study, and nothing reaches the reels behind.
     window.addEventListener('keydown', event => {
         if (!popup || !popup.classList.contains('is-open')) return;
         if (event.key === 'Escape') { event.preventDefault(); close(); }
-        if (event.key !== 'Tab') event.stopImmediatePropagation();
+        if (event.key === 'Tab') {
+            const stops = [...popup.querySelectorAll('button, a[href]')].filter(el => el.offsetParent !== null);
+            const first = frames[current] || stops[0], last = stops[stops.length - 1];
+            const at = document.activeElement;
+            if (event.shiftKey && (at === windowEl || at === first || at === stops[0] && !frames[current])) { event.preventDefault(); last?.focus(); }
+            else if (!event.shiftKey && at === last) { event.preventDefault(); first?.focus(); }
+            return;
+        }
+        event.stopImmediatePropagation();
     }, true);
 
     window.CasePopup = {open, close: () => close()};

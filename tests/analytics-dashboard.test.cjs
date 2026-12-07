@@ -330,3 +330,11 @@ test('visitor load failure keeps the usable overview and offers retry instead of
     assert.match(app.element('visits').innerHTML,/Could not load visitors/);
     assert.equal(app.element('errorBanner').hidden,false);
 });
+test('case study activity reads as plain sentences',()=>{
+    const app=dashboard();
+    assert.equal(app.run("eventText({action:'case_open',payload:{label:'Growth & Retention on PayZapp'}})"),'Opened the Growth & Retention on PayZapp case study');
+    assert.equal(app.run("eventText({action:'case_chapter',payload:{label:'Recap 2026'}})"),'Read on to Recap 2026');
+    assert.match(app.run("eventText({action:'case_close',payload:{seconds:130}})"),/^Closed the case study after /);
+    assert.equal(app.run("caseNote({seconds:null,visits:2,readOn:0})"),'');
+    assert.match(app.run("caseNote({seconds:30,visits:2,readOn:1})"),/on average · 1 of 2 visits read past the first chapter$/);
+});

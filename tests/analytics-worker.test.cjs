@@ -35,6 +35,17 @@ function worker() {
     events.push(...[
         ['public-a',100,'t1v1',true],['public-a',200,'t1v1',false],['public-a',300,'t1v2',true]
     ].map(([session_id,offset,videoId,liked])=>({session_id,ts:now+offset,action:'like_toggle',payload:JSON.stringify({videoId,liked})})));
+    // Case studies: one public visit opens Growth twice, reads on and closes after 40s then 20s; another public
+    // visit opens it once; a local visit opens Acquisition.
+    events.push(...[
+        ['public-a',400,'case_open',{videoId:'t1v2',label:'Growth & Retention on PayZapp',chapter:1}],
+        ['public-a',410,'case_chapter',{videoId:'t1v2',label:'Recap 2026',chapter:2}],
+        ['public-a',420,'case_close',{videoId:'t1v2',label:'Growth & Retention on PayZapp',chapter:2,seconds:40}],
+        ['public-a',430,'case_open',{videoId:'t1v2',label:'Growth & Retention on PayZapp',chapter:1}],
+        ['public-a',440,'case_close',{videoId:'t1v2',label:'Growth & Retention on PayZapp',chapter:1,seconds:20}],
+        ['public-b',450,'case_open',{videoId:'t1v2',label:'Growth & Retention on PayZapp',chapter:1}],
+        ['local',460,'case_open',{videoId:'t1v1',label:'Acquisition on PayZapp',chapter:1}]
+    ].map(([session_id,offset,action,payload])=>({session_id,ts:now+offset,action,payload:JSON.stringify(payload)})));
     const schema=fs.readFileSync(require.resolve('../schema.sql'),'utf8');
     const run=queries=>{
         const result=spawnSync('python',['-c',sqlite],{input:JSON.stringify({schema,seed:{sessions,events},queries}),encoding:'utf8'});
@@ -92,4 +103,19 @@ test('new likes counts positive events without counting unlikes',async()=>{
     const result=await worker()('handleOverview','excludeLocal=1');
     assert.equal(result.newLikes.find(r=>r.videoId==='t1v1').n,1);
     assert.equal(result.newLikes.find(r=>r.videoId==='t1v2').n,1);
+});
+test('case studies are summarised per reel and respect local exclusion',async()=>{
+    const call=worker();
+    const all=await call('handleOverview','');
+    const filtered=await call('handleOverview','excludeLocal=1');
+    assert.deepEqual(all.cases.map(c=>c.videoId),['t1v2','t1v1']);
+    assert.deepEqual(filtered.cases,[{videoId:'t1v2',label:'Growth & Retention on PayZapp',opens:3,visits:2,readOn:1,seconds:30}]);
+    assert.equal(all.cases[1].seconds,null);
+});
+test('the worker accepts case study events and keeps their details',()=>{
+    const context=vm.createContext({URL,URLSearchParams,Response,Headers,Date,console});
+    vm.runInContext(fs.readFileSync(require.resolve('../cloudflare-worker.js'),'utf8').replace('export default','const worker ='),context);
+    for(const action of ['case_open','case_chapter','case_close']) assert.equal(vm.runInContext(`ALLOWED_ACTIONS.has('${action}')`,context),true);
+    const payload=JSON.parse(vm.runInContext(`JSON.stringify(buildPayload({label:'Growth',videoId:'t1v2',chapter:2,seconds:99999,secret:'x'}))`,context));
+    assert.deepEqual(payload,{chapter:2,videoId:'t1v2',seconds:3600,label:'Growth'});
 });
