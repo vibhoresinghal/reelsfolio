@@ -48,7 +48,7 @@ test('videos.json is loaded by version, and the version moves when the file does
     assert.ok(preload && fetched, 'both the preload and the fetch name a version');
     assert.equal(preload[1], fetched[1], 'the preload and the fetch must name the same version, or the file loads twice');
     // Changed videos.json? Bump ?v= in both places in index.html, then record the new pair here.
-    const recorded = {version: '6', digest: 'd32d1a32a4e68f46'};
+    const recorded = {version: '7', digest: '5c05c431afa6581c'};
     const digest = crypto.createHash('sha256').update(read('videos.json')).digest('hex').slice(0, 16);
     if (digest !== recorded.digest) {
         assert.notEqual(fetched[1], recorded.version, 'videos.json changed but index.html still loads the old ?v=: visitors would keep stale data');

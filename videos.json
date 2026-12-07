@@ -27,7 +27,7 @@
                     "title": "Acquisition on PayZapp",
                     "description": "Redesigned the core app experience. Simplified onboarding and navigation. Reworked key user journeys.",
                     "link": {
-                        "text": "Look closer",
+                        "text": "View in detail",
                         "icon": "zoom",
                         "popup": true,
                         "slug": "acquisition",
@@ -61,7 +61,7 @@
                     "title": "Growth & Retention on PayZapp",
                     "description": "Designed growth and retention loops to keep people coming back after their first transaction.",
                     "link": {
-                        "text": "Look closer",
+                        "text": "View in detail",
                         "icon": "zoom",
                         "popup": true,
                         "slug": "growth",
