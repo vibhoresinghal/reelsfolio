@@ -572,6 +572,7 @@ async function handleOverview(url, env, headers) {
         localVisits,
         newLikes,
         cases,
+        funnel,
     ] = await env.ANALYTICS.batch([
         prepare('SELECT COUNT(*) AS n FROM sessions WHERE started_at >= ?').bind(since),
         prepare(`
@@ -676,6 +677,19 @@ async function handleOverview(url, env, headers) {
             ORDER BY opens DESC
             LIMIT 8
         `).bind(since),
+        // How far visits got: watched a project (not just the intro), opened a case study, then reached out
+        // (the resume or a contact link).
+        prepare(`
+            SELECT COUNT(DISTINCT CASE WHEN action IN ('video_view', 'video_heartbeat')
+                                        AND json_extract(payload, '$.videoId') NOT IN ('landing', 'landing-video')
+                                       THEN session_id END) AS watched,
+                   COUNT(DISTINCT CASE WHEN action = 'case_open' THEN session_id END) AS read,
+                   COUNT(DISTINCT CASE WHEN action = 'outbound_click'
+                                        AND LOWER(json_extract(payload, '$.label')) IN ('resume', 'linkedin', 'email', 'x')
+                                       THEN session_id END) AS reached
+            FROM events
+            WHERE ts >= ?
+        `).bind(since),
     ]);
 
     const watchRows = watch.results || [];
@@ -721,6 +735,12 @@ async function handleOverview(url, env, headers) {
             .map(([label, n]) => ({ label, n }))
             .sort((a, b) => b.n - a.n),
         outbound: outboundRows,
+        funnel: {
+            visits: visits.results[0]?.n || 0,
+            watched: Number(funnel.results[0]?.watched) || 0,
+            read: Number(funnel.results[0]?.read) || 0,
+            reached: Number(funnel.results[0]?.reached) || 0,
+        },
         cases: (cases.results || []).map((row) => ({
             videoId: row.videoId || '',
             label: row.label || '',

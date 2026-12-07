@@ -338,3 +338,9 @@ test('case study activity reads as plain sentences',()=>{
     assert.equal(app.run("caseNote({seconds:null,visits:2,readOn:0})"),'');
     assert.match(app.run("caseNote({seconds:30,visits:2,readOn:1})"),/on average · 1 of 2 visits read past the first chapter$/);
 });
+test('funnel steps are shares of all visits and survive an empty period',()=>{
+    const app=dashboard();
+    const steps=JSON.parse(app.run("JSON.stringify(funnelSteps({visits:10,watched:6,read:2,reached:1}))"));
+    assert.deepEqual(steps.map(s=>[s.label,s.n,s.share]),[['Visited',10,100],['Watched a project',6,60],['Opened a case study',2,20],['Clicked resume or contact',1,10]]);
+    assert.equal(JSON.parse(app.run("JSON.stringify(funnelSteps(undefined))"))[1].share,0);
+});

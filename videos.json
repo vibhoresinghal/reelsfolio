@@ -30,6 +30,7 @@
                         "text": "Look closer",
                         "icon": "zoom",
                         "popup": true,
+                        "slug": "acquisition",
                         "url": "https://vibhoresinghal.com/case-studies/product-setup/",
                         "chapters": [
                             { "title": "Product setup", "url": "https://vibhoresinghal.com/case-studies/product-setup/" }
@@ -63,6 +64,7 @@
                         "text": "Look closer",
                         "icon": "zoom",
                         "popup": true,
+                        "slug": "growth",
                         "url": "https://vibhoresinghal.com/case-studies/milestone-offers/",
                         "chapters": [
                             { "title": "Milestone offers", "url": "https://vibhoresinghal.com/case-studies/milestone-offers/" },

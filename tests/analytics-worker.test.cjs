@@ -119,3 +119,11 @@ test('the worker accepts case study events and keeps their details',()=>{
     const payload=JSON.parse(vm.runInContext(`JSON.stringify(buildPayload({label:'Growth',videoId:'t1v2',chapter:2,seconds:99999,secret:'x'}))`,context));
     assert.deepEqual(payload,{chapter:2,videoId:'t1v2',seconds:3600,label:'Growth'});
 });
+test('the funnel counts visits that watched a project, opened a case study and reached out',async()=>{
+    const call=worker();
+    const filtered=(await call('handleOverview','excludeLocal=1')).funnel;
+    assert.deepEqual(filtered,{visits:5,watched:5,read:2,reached:5});
+    const all=(await call('handleOverview','')).funnel;
+    assert.equal(all.visits,8);
+    assert.equal(all.read,3);
+});

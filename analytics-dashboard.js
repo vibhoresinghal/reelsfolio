@@ -309,6 +309,21 @@ function projectsData() {
     }
     return [...map.values()].map(p => ({...p, average:p.views > 0 && present(p.seconds) ? p.seconds / p.views : null}));
 }
+// How far visits got, as steps: each bar is its share of all visits in the period.
+function funnelSteps(funnel) {
+    const visits = Number(funnel?.visits) || 0;
+    return [
+        {label:'Visited', icon:'enter', n:visits},
+        {label:'Watched a project', icon:'play', n:Number(funnel?.watched) || 0},
+        {label:'Opened a case study', icon:'document', n:Number(funnel?.read) || 0},
+        {label:'Clicked resume or contact', icon:'pointer', n:Number(funnel?.reached) || 0}
+    ].map(step => ({...step, share: visits ? Math.min(100, step.n / visits * 100) : 0}));
+}
+function renderFunnel(funnel) {
+    const steps = funnelSteps(funnel);
+    $('funnelCard').hidden = !funnel;
+    $('funnel').innerHTML = steps[0].n ? steps.map(s=>shareRow({mark:icon(s.icon),label:s.label,count:metricNumber(s.n),unit:s.n===1?'visit':'visits',unitIcon:'visitors',share:s.share})).join('') : '<p class="empty">No visits in this period</p>';
+}
 // Case studies opened from a reel. The card stays out of the way until there is one to show.
 function caseNote(row) {
     const parts = [];
@@ -343,6 +358,7 @@ function renderOverview() {
     const clickTotal = outboundRows.reduce((sum,r)=>sum+(Number(r.n)||0),0);
     // Same row as a source, without the drill-in chevron: clicks have no visitor filter.
     $('outbound').innerHTML = outboundRows.length ? outboundRows.sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0)).map(r=>shareRow({mark:channelIcon(r.label),label:r.label,count:metricNumber(r.n),unit:Number(r.n)===1?'click':'clicks',unitIcon:'pointer',share:clickTotal?r.n/clickTotal*100:0})).join('') : '<p class="empty">No link clicks in this period</p>';
+    renderFunnel(o.funnel);
     renderCases(o.cases || []);
     const sources = groupedSources(o.sources || []).sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0));
     $('sources').innerHTML = sources.length ? sourceRows(sources) : '<p class="empty">No sources</p>';

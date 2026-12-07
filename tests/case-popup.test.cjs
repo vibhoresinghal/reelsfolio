@@ -48,7 +48,7 @@ test('videos.json is loaded by version, and the version moves when the file does
     assert.ok(preload && fetched, 'both the preload and the fetch name a version');
     assert.equal(preload[1], fetched[1], 'the preload and the fetch must name the same version, or the file loads twice');
     // Changed videos.json? Bump ?v= in both places in index.html, then record the new pair here.
-    const recorded = {version: '5', digest: 'fbe55f2ae31d4634'};
+    const recorded = {version: '6', digest: 'd32d1a32a4e68f46'};
     const digest = crypto.createHash('sha256').update(read('videos.json')).digest('hex').slice(0, 16);
     if (digest !== recorded.digest) {
         assert.notEqual(fetched[1], recorded.version, 'videos.json changed but index.html still loads the old ?v=: visitors would keep stale data');
@@ -63,4 +63,14 @@ test('the popup script parses and only reports through the page\'s own tracker',
     assert.match(source, /window\.trackEvent\?\.\(action, data\)/);
     for (const action of ['case_open', 'case_chapter', 'case_close']) assert.ok(source.includes(`report('${action}'`), action);
     assert.doesNotMatch(source, /sendBeacon|workers\.dev/);
+});
+
+test('a case study can be linked to by name, and the page has a share preview', () => {
+    const slugs = links.map(video => video.link.slug);
+    assert.ok(slugs.every(slug => /^[a-z][a-z0-9-]*$/.test(slug || '')), 'every popup link has a plain slug');
+    assert.equal(new Set(slugs).size, slugs.length, 'slugs are unique');
+    assert.match(page, /data-case-slug=/);
+    for (const property of ['og:title', 'og:description', 'og:image', 'og:url']) assert.match(page, new RegExp(`<meta property="${property}" content="[^"]+">`));
+    assert.match(page, /<meta name="twitter:card" content="summary_large_image">/);
+    assert.ok(fs.existsSync(require.resolve('../assets/og.png')));
 });

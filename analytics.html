@@ -15,9 +15,9 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Momo+Trust+Display&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="analytics-dashboard.css?v=30">
-    <link rel="stylesheet" href="analytics-site.css?v=16">
+    <link rel="stylesheet" href="analytics-site.css?v=17">
     <script defer src="analytics-select.js?v=13"></script>
-    <script defer src="analytics-dashboard.js?v=52"></script>
+    <script defer src="analytics-dashboard.js?v=53"></script>
     <script defer src="analytics-theme.js?v=2"></script>
 </head>
 <body>
@@ -77,6 +77,7 @@
                 </section>
                 <section class="view" id="view-traffic" aria-label="Traffic" hidden>
                     <div class="overview-grid equal"><section class="card"><div class="card-head traffic-card-head"><span class="traffic-section-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 7v11h11"/></svg></span><div><h2>Sources</h2></div></div><div id="sources"></div></section><section class="card"><div class="card-head traffic-card-head"><span class="traffic-section-icon outgoing" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M6 18 18 6M7 6h11v11"/></svg></span><div><h2>Link clicks</h2></div></div><div id="outbound"></div></section></div>
+                    <section class="card" id="funnelCard"><div class="card-head traffic-card-head"><span class="traffic-section-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M4 5h16l-6 7v6l-4 2v-8Z"/></svg></span><div><h2>How far visits got</h2></div></div><div id="funnel"></div></section>
                     <section class="card" id="casesCard" hidden><div class="card-head traffic-card-head"><span class="traffic-section-icon" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 13h8m-8 4h5"/></svg></span><div><h2>Case studies</h2></div></div><div id="cases"></div></section>
 
                 </section>

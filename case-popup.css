@@ -165,6 +165,9 @@
 .case-popup-btn svg { width: calc(18px * var(--case-ui, 1)); height: calc(18px * var(--case-ui, 1)); }
 .case-popup-btn:hover { color: #fff; filter: brightness(1.18); }
 .case-popup-btn:active { transform: translateY(2px) scale(0.96); }
+.case-popup-btn[hidden] { display: none; }
+/* After a copy the button says so for a moment, without needing a hover. */
+.case-popup-btn.is-told::after { opacity: 1; transform: translate(0, -50%); }
 
 .case-popup-chapters {
     grid-row: 2;

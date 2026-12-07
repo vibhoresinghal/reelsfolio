@@ -458,5 +458,5 @@ html.is-dark { --heart: #ef7d69; }
 }
 
 /* Case studies card: a quiet line under each row with time open and how many read on. */
-#casesCard { margin-top: 36px; }
+#funnelCard, #casesCard { margin-top: 36px; }
 .case-note { margin: -4px 0 12px 46px; color: var(--muted); font-size: 12px; line-height: 1.5; }

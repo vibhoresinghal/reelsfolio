@@ -3,6 +3,7 @@
 // they are stacked into one scroll, with tabs in the bar to jump between them.
 (() => {
     const ARROW = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>';
+    const CHAIN = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 15l6-6M11 6l.463-.536a5 5 0 0 1 7.071 7.072l-.534.464M13 18l-.397.534a5.068 5.068 0 0 1-7.127 0a4.972 4.972 0 0 1 0-7.071l.524-.463"/></svg>';
     const CROSS = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
     const isLocal = ['localhost', '127.0.0.1'].includes(location.hostname);
 
@@ -31,6 +32,7 @@
                     <div class="case-popup-actions">
                         <button class="case-popup-btn case-popup-close" type="button" aria-label="Close" data-tip="Close">${CROSS}</button>
                         <a class="case-popup-btn case-popup-open" target="_blank" rel="noopener" aria-label="Open in a new tab" data-tip="Open in a new tab">${ARROW}</a>
+                        <button class="case-popup-btn case-popup-copy" type="button" aria-label="Copy link" data-tip="Copy link">${CHAIN}</button>
                     </div>
                     <div class="case-popup-chapters" role="group" aria-label="Chapters"></div>
                 </div>
@@ -49,6 +51,18 @@
         popup.querySelector('.case-popup-backdrop').addEventListener('click', () => close());
         popup.querySelector('.case-popup-close').addEventListener('click', () => close());
         window.addEventListener('popstate', () => { if (inHistory) close(true); });
+        // A link to this case study: the reels' address with the case study's name after a #.
+        const copy = popup.querySelector('.case-popup-copy');
+        copy.hidden = true;
+        copy.addEventListener('click', async () => {
+            const address = location.origin + location.pathname + '#' + visit.slug;
+            let done = false;
+            try { await navigator.clipboard.writeText(address); done = true; } catch {}
+            copy.dataset.tip = done ? 'Link copied' : address;
+            copy.setAttribute('aria-label', done ? 'Link copied' : 'Copy link');
+            copy.classList.add('is-told');
+            setTimeout(() => { copy.dataset.tip = 'Copy link'; copy.setAttribute('aria-label', 'Copy link'); copy.classList.remove('is-told'); }, 2200);
+        });
         chaptersEl.addEventListener('click', event => {
             const tab = event.target.closest('.case-popup-chapter');
             if (tab) go(Number(tab.dataset.index), true);
@@ -192,7 +206,33 @@
         handOff(frame.contentWindow, index);
         const next = doc.querySelector('a.next');
         if (!next) return;
-        if (last) { next.remove(); return; }
+        if (last) {
+            // The story ends by handing the reader on: back to the reels, with the resume beside the contact links.
+            const set = (selector, text) => { const el = next.querySelector(selector); if (el) (el.firstChild?.nodeType === 3 ? el.firstChild : el).textContent = text; };
+            set('.next-label', chapters.length > 1 ? 'End of the story' : 'End of the case study');
+            set('.next-title', 'Back to the reels');
+            set('.next-line', 'There is more work waiting there.');
+            next.removeAttribute('href');
+            next.setAttribute('role', 'button');
+            next.tabIndex = 0;
+            next.style.cursor = 'pointer';
+            next.addEventListener('click', click => { click.preventDefault(); close(); });
+            next.addEventListener('keydown', key => { if (key.key === 'Enter' || key.key === ' ') { key.preventDefault(); close(); } });
+            const actions = doc.querySelector('.foot-actions');
+            if (actions && !actions.querySelector('[data-resume]')) {
+                const resume = doc.createElement('a');
+                resume.href = 'https://vibhoresinghal.com/resume.html';
+                resume.target = '_blank';
+                resume.rel = 'noopener';
+                resume.dataset.resume = '';
+                resume.textContent = 'Resume';
+                const arrow = actions.querySelector('svg.arrow');
+                if (arrow) resume.append(arrow.cloneNode(true));
+                resume.addEventListener('click', () => report('outbound_click', {label: 'resume', href: resume.href}));
+                actions.prepend(resume);
+            }
+            return;
+        }
         // The page's "next project" card becomes the seam between chapters.
         next.href = resolve(chapters[index + 1].url).href;
         const label = next.querySelector('.next-label');
@@ -216,10 +256,10 @@
     // What the visitor did with a case study goes to the site's own analytics: that it was opened, each further
     // chapter reached, and how long it was open. The page defines trackEvent; without it nothing is reported.
     const report = (action, data) => { try { window.trackEvent?.(action, data); } catch {} };
-    const visit = {label: '', videoId: '', since: 0, furthest: 0};
+    const visit = {label: '', videoId: '', slug: '', since: 0, furthest: 0};
     // Opening adds a step to the browser's history, so that Back (the button on a phone, most of all) closes the
     // case study and does not leave the reels.
-    let inHistory = false;
+    let inHistory = false, arrived = false;
     // While the popup is up, everything else on the page is set aside for keyboards and screen readers.
     let setAside = [];
     function aside(on) {
@@ -457,9 +497,13 @@
         popup.setAttribute('aria-label', `Case study: ${trigger?.dataset?.caseLabel || chapters[0].title || ''}`.replace(/: $/, ''));
         popup.classList.remove('is-closing', 'is-paper');
         popup.classList.add('is-open');
-        Object.assign(visit, {label: trigger?.dataset?.caseLabel || chapters[0].title || '', videoId: trigger?.dataset?.caseVideo || '', since: performance.now(), furthest: current});
+        Object.assign(visit, {label: trigger?.dataset?.caseLabel || chapters[0].title || '', videoId: trigger?.dataset?.caseVideo || '', slug: trigger?.dataset?.caseSlug || '', since: performance.now(), furthest: current});
         report('case_open', {label: visit.label, videoId: visit.videoId, chapter: current + 1});
-        if (!inHistory) { try { history.pushState({casePopup: true}, ''); inHistory = true; } catch {} }
+        popup.querySelector('.case-popup-copy').hidden = !visit.slug;
+        // While a case study is up the address carries its name, so the address bar is itself a link to it.
+        const named = visit.slug ? '#' + visit.slug : '';
+        if (arrived) { arrived = false; }  // came in by such a link: the address already says so, and Back should leave
+        else if (!inHistory) { try { history.pushState({casePopup: true}, '', named || location.href); inHistory = true; } catch {} }
         if (frames[current]) wake(frames[current]);
         windowEl.focus({preventScroll: true});
         setTimeout(() => { if (token === run && !thrifty()) load(current + 1); }, OPEN + 400);  // the next chapter, once the window has settled
@@ -476,6 +520,7 @@
         report('case_close', {label: visit.label, videoId: visit.videoId, chapter: visit.furthest + 1, seconds: (performance.now() - visit.since) / 1000});
         // Closed some other way than Back: take the history step back out, so Back is not left pointing at nothing.
         if (inHistory) { inHistory = false; if (viaBack !== true) { try { history.back(); } catch {} } }
+        else if (location.hash === '#' + visit.slug) { try { history.replaceState(null, '', location.pathname + location.search); } catch {} }
         const finish = () => {
             if (token !== run) return;
             popup.classList.remove('is-open', 'is-closing', 'is-paper');
@@ -541,8 +586,24 @@
             if (!seenLinks.has(link)) { seenLinks.add(link); inView.observe(link); }
         }
     };
-    new MutationObserver(() => { if (!scan) scan = setTimeout(findLinks, 400); }).observe(document.documentElement, {childList: true, subtree: true});
+    // Arriving by a link to a case study (…/#growth): go to its reel and open it, once the reels are on the page.
+    let wanted = decodeURIComponent(location.hash.slice(1));
+    function arrive() {
+        if (!wanted) return;
+        const link = [...document.querySelectorAll('a.content-link[data-case-popup]')].find(a => a.dataset.caseSlug === wanted);
+        const list = link && listOf(link);
+        if (!list) return;
+        wanted = '';
+        const section = link.closest('.video-section');
+        const index = [...document.querySelectorAll('.landing-section, .video-section')].indexOf(section);
+        try { if (index > 0 && typeof window.scrollToVideo === 'function') window.scrollToVideo(index, false); else section?.scrollIntoView(); } catch {}
+        arrived = true;
+        setTimeout(() => open(list, link), 350);  // after the reel has taken its place
+    }
+    const baseFindLinks = findLinks;
+    new MutationObserver(() => { if (!scan) scan = setTimeout(() => { baseFindLinks(); arrive(); }, 400); }).observe(document.documentElement, {childList: true, subtree: true});
     findLinks();
+    arrive();
 
     // While the popup is up the keyboard belongs to it: Escape closes, Tab goes round its own controls and the
     // case study, and nothing reaches the reels behind.
