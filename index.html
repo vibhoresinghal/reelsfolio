@@ -27,7 +27,7 @@
     <link rel="preconnect" href="https://img.vibhoresinghal.com" crossorigin>
 
     <!-- Preload critical resources -->
-    <link rel="preload" href="videos.json?v=3" as="fetch" crossorigin>
+    <link rel="preload" href="videos.json?v=5" as="fetch" crossorigin>
 
     <!-- Favicon -->
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -76,11 +76,12 @@
             --play-halo-size: 56px;
             --play-halo-darkness: 0.48;
             --play-halo-blur: 24px;
-            --resume-font-size: 11.5px;
+            /* View Resume shares its type, spacing and icon size with the project buttons on the reels. */
+            --resume-font-size: clamp(14px, 1.5vw, 16px);
             --resume-font-weight: 500;
-            --resume-letter-spacing: 0.2px;
-            --resume-icon-gap: 6px;
-            --resume-padding-x: 16px;
+            --resume-letter-spacing: normal;
+            --resume-icon-gap: 10px;
+            --resume-padding-x: 22px;
             --landing-actions-gap: 8px;
             --landing-action-height: 48px;
             --landing-resume-from: #06371e;
@@ -1209,6 +1210,7 @@
             opacity: 1;
         }
 
+
         /* NEW: Right Info Section (Comments) */
         .content-info-right {
             position: absolute;
@@ -2027,6 +2029,18 @@
             opacity: 1;
         }
 
+        .landing-resume-action svg {
+            width: 18px;
+            height: 18px;
+            stroke-width: 2;
+            opacity: 0.8;
+            transition: opacity 0.5s ease;
+        }
+
+        .landing-resume-action:hover svg {
+            opacity: 1;
+        }
+
         /* Landing Video Frame - Center */
         .landing-video-shell {
             position: relative;
@@ -2397,6 +2411,13 @@
                 margin-top: 8px !important;
                 font-size: 12px !important;
                 padding: 6px 12px !important;
+            }
+
+            /* View Resume shrinks its text with the project buttons, but keeps the height of the round
+               buttons beside it. */
+            .landing-resume-action {
+                --resume-font-size: 12px;
+                --resume-padding-x: 14px;
             }
 
             /* Hide desktop-only decorative elements */
@@ -3851,7 +3872,8 @@
         // Initialize
         async function initApp() {
             try {
-                const response = await fetch('videos.json?v=3')  // bump with the preload above whenever videos.json changes;
+                // Bump ?v= here and in the preload at the top whenever videos.json changes.
+                const response = await fetch('videos.json?v=5');
                 videosData = rewriteMediaTree(await response.json());
                 applyMediaOriginPreconnects();
 
@@ -4016,14 +4038,13 @@
                             ${generateLocationTagsHTML(landing.locations)}
                         </div>
                         <div class="landing-actions" aria-label="Profile links">
-                            <a class="landing-action landing-resume-action is-placeholder" href="#"
-                               onclick="return false;" aria-disabled="true" title="Résumé coming soon">
+                            <a class="landing-action landing-resume-action" href="https://vibhoresinghal.com/resume.html"
+                               target="_blank" rel="noopener noreferrer" title="View resume (opens in a new tab)">
                                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M12 3v12" />
-                                    <path d="m7 10 5 5 5-5" />
-                                    <path d="M5 21h14" />
+                                    <path d="M7 17 17 7" />
+                                    <path d="M8.5 7H17v8.5" />
                                 </svg>
-                                <span>Download Resume</span>
+                                <span>View Resume</span>
                             </a>
                             <a class="landing-action landing-social-action landing-linkedin-action" href="https://www.linkedin.com/in/vibhoresinghal"
                                target="_blank" rel="noopener noreferrer" aria-label="LinkedIn" title="LinkedIn">
@@ -4095,7 +4116,7 @@
                                 <div class="content-info-left">
                                     ${video.description ? `<p class="content-desc">${video.description}</p>` : ''}
                                     ${video.title ? `<h2 class="content-title">${formatProjectTitle(video.title)}</h2>` : ''}
-                                    ${video.link ? `<a class="content-link" href="${video.link.url}"${video.link.popup ? ` data-case-popup="${encodeURIComponent(JSON.stringify(video.link.chapters || [{ title: video.title, url: video.link.url }]))}" data-case-label="${video.title.replace(/"/g, '&quot;')}" data-case-video="${video.id}"` : ''} target="_blank" rel="noopener noreferrer"><span class="content-link-inner">${video.link.icon === 'book' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6v13M12 6v13M21 6v13"/></svg>${video.link.text}` : video.link.icon === 'expand' ? `${video.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4H20v5.5M20 4l-6.5 6.5M9.5 20H4v-5.5M4 20l6.5-6.5"/></svg>` : video.link.icon === 'arrow' ? `${video.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>` : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M19.902 4.098a3.75 3.75 0 00-5.304 0l-4.5 4.5a3.75 3.75 0 001.035 6.037.75.75 0 01-.646 1.353 5.25 5.25 0 01-1.449-8.45l4.5-4.5a5.25 5.25 0 117.424 7.424l-1.757 1.757a.75.75 0 11-1.06-1.06l1.757-1.757a3.75 3.75 0 000-5.304zm-7.389 4.267a.75.75 0 011-.353 5.25 5.25 0 011.449 8.45l-4.5 4.5a5.25 5.25 0 11-7.424-7.424l1.757-1.757a.75.75 0 111.06 1.06l-1.757 1.757a3.75 3.75 0 105.304 5.304l4.5-4.5a3.75 3.75 0 00-1.035-6.037.75.75 0 01-.354-1z" clip-rule="evenodd" /></svg>${video.link.text}`}</span></a>` : ''}
+                                    ${video.link ? `<a class="content-link" href="${video.link.url}"${video.link.popup ? ` data-case-popup="${encodeURIComponent(JSON.stringify(video.link.chapters || [{ title: video.title, url: video.link.url }]))}" data-case-label="${video.title.replace(/"/g, '&quot;')}" data-case-video="${video.id}"` : ''} target="_blank" rel="noopener noreferrer"><span class="content-link-inner">${video.link.icon === 'zoom' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0-14 0M7 10h6M10 7v6M21 21l-6-6"/></svg>${video.link.text}` : video.link.icon === 'eye' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0-4 0"/><path d="M21 12c-2.4 4-5.4 6-9 6c-3.6 0-6.6-2-9-6c2.4-4 5.4-6 9-6c3.6 0 6.6 2 9 6"/></svg>${video.link.text}` : video.link.icon === 'book' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6v13M12 6v13M21 6v13"/></svg>${video.link.text}` : video.link.icon === 'expand' ? `${video.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4H20v5.5M20 4l-6.5 6.5M9.5 20H4v-5.5M4 20l6.5-6.5"/></svg>` : video.link.icon === 'arrow' ? `${video.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>` : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M19.902 4.098a3.75 3.75 0 00-5.304 0l-4.5 4.5a3.75 3.75 0 001.035 6.037.75.75 0 01-.646 1.353 5.25 5.25 0 01-1.449-8.45l4.5-4.5a5.25 5.25 0 117.424 7.424l-1.757 1.757a.75.75 0 11-1.06-1.06l1.757-1.757a3.75 3.75 0 000-5.304zm-7.389 4.267a.75.75 0 011-.353 5.25 5.25 0 011.449 8.45l-4.5 4.5a5.25 5.25 0 11-7.424-7.424l1.757-1.757a.75.75 0 111.06 1.06l-1.757 1.757a3.75 3.75 0 105.304 5.304l4.5-4.5a3.75 3.75 0 00-1.035-6.037.75.75 0 01-.354-1z" clip-rule="evenodd" /></svg>${video.link.text}`}</span></a>` : ''}
                                 </div>
                                 
                                 <div class="video-frame" data-tap-video="${video.id}">
@@ -6581,7 +6602,7 @@
                 titleEl.textContent = videoData.title || 'Project details';
                 let html = '<div class="info-panel-header">';
                 if (videoData.description) html += `<p class="info-panel-desc">${videoData.description}</p>`;
-                if (videoData.link) html += `<a class="info-panel-link" href="${videoData.link.url}"${videoData.link.popup ? ` data-case-popup="${encodeURIComponent(JSON.stringify(videoData.link.chapters || [{ title: videoData.title, url: videoData.link.url }]))}" data-case-label="${videoData.title.replace(/"/g, '&quot;')}" data-case-video="${videoData.id}"` : ''} target="_blank" rel="noopener noreferrer">${videoData.link.icon === 'book' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6v13M12 6v13M21 6v13"/></svg>${videoData.link.text}` : videoData.link.icon === 'expand' ? `${videoData.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4H20v5.5M20 4l-6.5 6.5M9.5 20H4v-5.5M4 20l6.5-6.5"/></svg>` : videoData.link.icon === 'arrow' ? `${videoData.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>` : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M19.902 4.098a3.75 3.75 0 00-5.304 0l-4.5 4.5a3.75 3.75 0 001.035 6.037.75.75 0 01-.646 1.353 5.25 5.25 0 01-1.449-8.45l4.5-4.5a5.25 5.25 0 117.424 7.424l-1.757 1.757a.75.75 0 11-1.06-1.06l1.757-1.757a3.75 3.75 0 000-5.304zm-7.389 4.267a.75.75 0 011-.353 5.25 5.25 0 011.449 8.45l-4.5 4.5a5.25 5.25 0 11-7.424-7.424l1.757-1.757a.75.75 0 111.06 1.06l-1.757 1.757a3.75 3.75 0 105.304 5.304l4.5-4.5a3.75 3.75 0 00-1.035-6.037.75.75 0 01-.354-1z" clip-rule="evenodd" /></svg>${videoData.link.text}`}</a>`;
+                if (videoData.link) html += `<a class="info-panel-link" href="${videoData.link.url}"${videoData.link.popup ? ` data-case-popup="${encodeURIComponent(JSON.stringify(videoData.link.chapters || [{ title: videoData.title, url: videoData.link.url }]))}" data-case-label="${videoData.title.replace(/"/g, '&quot;')}" data-case-video="${videoData.id}"` : ''} target="_blank" rel="noopener noreferrer">${videoData.link.icon === 'zoom' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0-14 0M7 10h6M10 7v6M21 21l-6-6"/></svg>${videoData.link.text}` : videoData.link.icon === 'eye' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0-4 0"/><path d="M21 12c-2.4 4-5.4 6-9 6c-3.6 0-6.6-2-9-6c2.4-4 5.4-6 9-6c3.6 0 6.6 2 9 6"/></svg>${videoData.link.text}` : videoData.link.icon === 'book' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6v13M12 6v13M21 6v13"/></svg>${videoData.link.text}` : videoData.link.icon === 'expand' ? `${videoData.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4H20v5.5M20 4l-6.5 6.5M9.5 20H4v-5.5M4 20l6.5-6.5"/></svg>` : videoData.link.icon === 'arrow' ? `${videoData.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>` : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M19.902 4.098a3.75 3.75 0 00-5.304 0l-4.5 4.5a3.75 3.75 0 001.035 6.037.75.75 0 01-.646 1.353 5.25 5.25 0 01-1.449-8.45l4.5-4.5a5.25 5.25 0 117.424 7.424l-1.757 1.757a.75.75 0 11-1.06-1.06l1.757-1.757a3.75 3.75 0 000-5.304zm-7.389 4.267a.75.75 0 011-.353 5.25 5.25 0 011.449 8.45l-4.5 4.5a5.25 5.25 0 11-7.424-7.424l1.757-1.757a.75.75 0 111.06 1.06l-1.757 1.757a3.75 3.75 0 105.304 5.304l4.5-4.5a3.75 3.75 0 00-1.035-6.037.75.75 0 01-.354-1z" clip-rule="evenodd" /></svg>${videoData.link.text}`}</a>`;
                 html += '</div>';
                 if (videoData.comments && videoData.comments.length > 0) {
                     html += '<p class="info-panel-comments-heading">Highlights</p>';

@@ -27,8 +27,8 @@
                     "title": "Acquisition on PayZapp",
                     "description": "Redesigned the core app experience. Simplified onboarding and navigation. Reworked key user journeys.",
                     "link": {
-                        "text": "View in detail",
-                        "icon": "book",
+                        "text": "Look closer",
+                        "icon": "zoom",
                         "popup": true,
                         "url": "https://vibhoresinghal.com/case-studies/product-setup/",
                         "chapters": [
@@ -60,8 +60,8 @@
                     "title": "Growth & Retention on PayZapp",
                     "description": "Designed growth and retention loops to keep people coming back after their first transaction.",
                     "link": {
-                        "text": "View in detail",
-                        "icon": "book",
+                        "text": "Look closer",
+                        "icon": "zoom",
                         "popup": true,
                         "url": "https://vibhoresinghal.com/case-studies/milestone-offers/",
                         "chapters": [

@@ -12,7 +12,7 @@ const links = videos.tabs.flatMap(tab => tab.videos).filter(video => video.link?
 test('every popup link names its chapters as case studies on the same site', () => {
     assert.ok(links.length >= 2);
     for (const video of links) {
-        assert.equal(video.link.icon, 'book', `${video.id}: a popup link shows the open book icon`);
+        assert.equal(video.link.icon, 'zoom', `${video.id}: a popup link shows the zoom icon`);
         assert.ok(Array.isArray(video.link.chapters) && video.link.chapters.length, `${video.id}: chapters`);
         assert.equal(video.link.chapters[0].url, video.link.url, `${video.id}: the plain link is the first chapter`);
         for (const chapter of video.link.chapters) {
@@ -48,7 +48,7 @@ test('videos.json is loaded by version, and the version moves when the file does
     assert.ok(preload && fetched, 'both the preload and the fetch name a version');
     assert.equal(preload[1], fetched[1], 'the preload and the fetch must name the same version, or the file loads twice');
     // Changed videos.json? Bump ?v= in both places in index.html, then record the new pair here.
-    const recorded = {version: '3', digest: 'ab266809e6af1c7f'};
+    const recorded = {version: '5', digest: 'fbe55f2ae31d4634'};
     const digest = crypto.createHash('sha256').update(read('videos.json')).digest('hex').slice(0, 16);
     if (digest !== recorded.digest) {
         assert.notEqual(fetched[1], recorded.version, 'videos.json changed but index.html still loads the old ?v=: visitors would keep stale data');
