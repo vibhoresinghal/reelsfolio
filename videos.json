@@ -31,9 +31,9 @@
                         "icon": "zoom",
                         "popup": true,
                         "slug": "acquisition",
-                        "url": "https://vibhoresinghal.com/case-studies/product-setup/",
+                        "url": "https://vibhoresinghal.com/case-studies/acquisition/",
                         "chapters": [
-                            { "title": "Product setup", "url": "https://vibhoresinghal.com/case-studies/product-setup/" }
+                            { "title": "Acquisition on PayZapp", "url": "https://vibhoresinghal.com/case-studies/acquisition/" }
                         ]
                     },
                     "comments": [

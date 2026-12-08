@@ -604,6 +604,12 @@
     new MutationObserver(() => { if (!scan) scan = setTimeout(() => { baseFindLinks(); arrive(); }, 400); }).observe(document.documentElement, {childList: true, subtree: true});
     findLinks();
     arrive();
+    // The same if the name is added to the address while the reels are already open.
+    window.addEventListener('hashchange', () => {
+        if (popup?.classList.contains('is-open')) return;
+        wanted = decodeURIComponent(location.hash.slice(1));
+        arrive();
+    });
 
     // While the popup is up the keyboard belongs to it: Escape closes, Tab goes round its own controls and the
     // case study, and nothing reaches the reels behind.

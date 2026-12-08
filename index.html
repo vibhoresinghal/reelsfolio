@@ -29,7 +29,7 @@
     <script defer src="animation-visibility.js"></script>
     <script defer src="volume-control.js?v=2"></script>
     <link rel="stylesheet" href="case-popup.css?v=4">
-    <script defer src="case-popup.js?v=4"></script>
+    <script defer src="case-popup.js?v=5"></script>
 
     <!-- Preconnect to external domains -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -38,7 +38,7 @@
     <link rel="preconnect" href="https://img.vibhoresinghal.com" crossorigin>
 
     <!-- Preload critical resources -->
-    <link rel="preload" href="videos.json?v=7" as="fetch" crossorigin>
+    <link rel="preload" href="videos.json?v=8" as="fetch" crossorigin>
 
     <!-- Favicon -->
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -3884,7 +3884,7 @@
         async function initApp() {
             try {
                 // Bump ?v= here and in the preload at the top whenever videos.json changes.
-                const response = await fetch('videos.json?v=7');
+                const response = await fetch('videos.json?v=8');
                 videosData = rewriteMediaTree(await response.json());
                 applyMediaOriginPreconnects();
 
