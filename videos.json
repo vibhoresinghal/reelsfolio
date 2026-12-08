@@ -65,11 +65,9 @@
                         "icon": "zoom",
                         "popup": true,
                         "slug": "growth",
-                        "url": "https://vibhoresinghal.com/case-studies/milestone-offers/",
+                        "url": "https://vibhoresinghal.com/case-studies/growth/",
                         "chapters": [
-                            { "title": "Milestone offers", "url": "https://vibhoresinghal.com/case-studies/milestone-offers/" },
-                            { "title": "Recap 2026", "url": "https://vibhoresinghal.com/case-studies/recap-2026/" },
-                            { "title": "Valentine's Day", "url": "https://vibhoresinghal.com/case-studies/valentine/" }
+                            { "title": "Growth & Retention on PayZapp", "url": "https://vibhoresinghal.com/case-studies/growth/" }
                         ]
                     },
                     "comments": [

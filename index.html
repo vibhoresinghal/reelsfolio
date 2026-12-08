@@ -38,7 +38,7 @@
     <link rel="preconnect" href="https://img.vibhoresinghal.com" crossorigin>
 
     <!-- Preload critical resources -->
-    <link rel="preload" href="videos.json?v=8" as="fetch" crossorigin>
+    <link rel="preload" href="videos.json?v=9" as="fetch" crossorigin>
 
     <!-- Favicon -->
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -3884,7 +3884,7 @@
         async function initApp() {
             try {
                 // Bump ?v= here and in the preload at the top whenever videos.json changes.
-                const response = await fetch('videos.json?v=8');
+                const response = await fetch('videos.json?v=9');
                 videosData = rewriteMediaTree(await response.json());
                 applyMediaOriginPreconnects();
 
