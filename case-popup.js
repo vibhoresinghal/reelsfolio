@@ -38,6 +38,7 @@
                 </div>
             </div>`;
         document.body.append(popup);
+        popup.addEventListener('dragstart', event => { if (event.target.closest?.('.case-popup-btn')) event.preventDefault(); });
         stage = popup.querySelector('.case-popup-stage');
         windowEl = popup.querySelector('.case-popup-window');
         scroller = popup.querySelector('.case-popup-scroll');
@@ -532,7 +533,7 @@
         aside(false);
         paused.forEach(video => video.play().catch(() => {}));
         paused = [];
-        lastFocus?.focus?.({preventScroll: true});
+        lastFocus?.focus?.({preventScroll: true, focusVisible: false});
         if (still.matches) { finish(); return; }
         // The paper turns back to mat and the mat unforms, both closing in on the button.
         setDither(origin);
@@ -544,13 +545,33 @@
         try { const list = JSON.parse(decodeURIComponent(link.dataset.casePopup)); return Array.isArray(list) && list.length ? list : null; } catch { return null; }
     };
 
+    // The buttons carry the page's address in data-href, not href, so hovering one shows no address at the bottom
+    // of the window. A plain click or Enter/Space opens the popup; Ctrl/Cmd/Shift-click or a middle click still
+    // opens the page in a new tab, as a link would.
+    const inNewTab = link => {
+        const href = link.dataset.href || link.getAttribute('href');
+        if (!href) return;
+        window.open(href, '_blank', 'noopener');
+        report('outbound_click', {label: link.dataset.caseLabel || (link.textContent || '').trim(), href});
+    };
     document.addEventListener('click', event => {
         const link = event.target.closest('a[data-case-popup]');
-        if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-        const list = listOf(link);
-        if (!list) return;
+        if (!link || event.defaultPrevented || event.button !== 0) return;
         event.preventDefault();
-        open(list, link);
+        if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) { inNewTab(link); return; }
+        const list = listOf(link);
+        if (list) open(list, link);
+    });
+    document.addEventListener('auxclick', event => {
+        const link = event.target.closest('a[data-case-popup]');
+        if (link && event.button === 1) { event.preventDefault(); inNewTab(link); }
+    });
+    document.addEventListener('keydown', event => {
+        const link = event.target.closest?.('a[data-case-popup]');
+        if (!link || (event.key !== 'Enter' && event.key !== ' ')) return;
+        event.preventDefault();
+        const list = listOf(link);
+        if (list) open(list, link);
     });
 
     // Getting ready early. A button that has been on screen for a moment has its case study set up in the

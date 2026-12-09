@@ -25,8 +25,8 @@ test('every popup link names its chapters as case studies on the same site', () 
 
 test('both the desktop button and the phone panel link carry what the popup needs', () => {
     for (const [cls, name] of [['content-link', 'video'], ['info-panel-link', 'videoData']]) {
-        const start = page.indexOf(`<a class="${cls}" href="\${${name}.link.url}"`);
-        assert.notEqual(start, -1, cls);
+        const start = page.indexOf(`<a class="${cls}" \${${name}.link.popup ? \`role="button" tabindex="0" data-href="\${${name}.link.url}"\``);
+        assert.notEqual(start, -1, `${cls}: a popup link is a button with no href, so no address shows on hover`);
         const tag = page.slice(start, page.indexOf('target="_blank"', start));
         assert.match(tag, /data-case-popup="\$\{encodeURIComponent\(JSON\.stringify\(/);
         assert.match(tag, /data-case-label=/);

@@ -160,6 +160,8 @@
     color: rgb(255 255 255 / 0.88);
     text-decoration: none;
     cursor: pointer;
+    -webkit-user-drag: none;
+    user-select: none;
     transition: transform 0.22s ease, color 0.22s ease, filter 0.22s ease;
 }
 .case-popup-btn svg { width: calc(18px * var(--case-ui, 1)); height: calc(18px * var(--case-ui, 1)); }
