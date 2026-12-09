@@ -27,11 +27,11 @@
         popup.innerHTML = `
             <div class="case-popup-backdrop"></div>
             <div class="case-popup-stage">
-                <div class="case-popup-window" tabindex="-1"><div class="case-popup-scroll"></div><div class="case-popup-veil"><canvas class="case-popup-dither"></canvas><canvas class="case-popup-mat"></canvas><p class="case-popup-veil-title"></p></div></div>
+                <div class="case-popup-window" tabindex="-1"><div class="case-popup-scroll"></div><div class="case-popup-veil"><canvas class="case-popup-dither"></canvas><canvas class="case-popup-mat"></canvas></div></div>
                 <div class="case-popup-rail">
                     <div class="case-popup-actions">
                         <button class="case-popup-btn case-popup-close" type="button" aria-label="Close" data-tip="Close">${CROSS}</button>
-                        <a class="case-popup-btn case-popup-open" target="_blank" rel="noopener" aria-label="Open in a new tab" data-tip="Open in a new tab">${ARROW}</a>
+                        <a class="case-popup-btn case-popup-open" target="_blank" rel="noopener" aria-label="Open in a new tab" data-tip="New tab">${ARROW}</a>
                         <button class="case-popup-btn case-popup-copy" type="button" aria-label="Copy link" data-tip="Copy link">${CHAIN}</button>
                     </div>
                     <div class="case-popup-chapters" role="group" aria-label="Chapters"></div>
@@ -45,7 +45,7 @@
         window.addEventListener('resize', () => {
             fit();
             // Mid-wave, the screen has to be laid out again for the new size, or it would finish in the old shape.
-            if (popup.classList.contains('is-open') && dither.cols && dither.at > 0 && dither.at < 1) { setDither(origin); paint(dither.at); }
+            if (popup.classList.contains('is-open') && dither.cols && dither.turn < 1) { setDither(origin); paint(); }
         });
         chaptersEl = popup.querySelector('.case-popup-chapters');
         openLink = popup.querySelector('.case-popup-open');
@@ -59,7 +59,7 @@
             const address = location.origin + location.pathname + '#' + visit.slug;
             let done = false;
             try { await navigator.clipboard.writeText(address); done = true; } catch {}
-            copy.dataset.tip = done ? 'Link copied' : address;
+            copy.dataset.tip = done ? 'Copied' : 'Not copied';
             copy.setAttribute('aria-label', done ? 'Link copied' : 'Copy link');
             copy.classList.add('is-told');
             setTimeout(() => { copy.dataset.tip = 'Copy link'; copy.setAttribute('aria-label', 'Copy link'); copy.classList.remove('is-told'); }, 2200);
@@ -79,10 +79,22 @@
     // monitor then show the same composition at different sizes, not a small page lost in a big frame.
     const DESIGN_WIDTH = 1320, SHAPE = 1.65, NARROW = 760;
     const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
+    // The widest label a control can show, measured in the labels' own type.
+    let tipMeasured = 0;
+    function tipWidth() {
+        if (tipMeasured) return tipMeasured;
+        const ctx = document.createElement('canvas').getContext('2d');
+        ctx.font = '500 12px Inter, system-ui, sans-serif';
+        const labels = ['Close', 'New tab', 'Copy link', 'Copied', 'Not copied', ...(chapters.length > 1 ? chapters.map(c => c.title || '') : [])];
+        tipMeasured = Math.ceil(Math.max(...labels.map(text => ctx.measureText(text).width))) + 22;
+        return tipMeasured;
+    }
+
     function fit() {
         const vw = window.innerWidth, vh = window.innerHeight;
         if (vw <= NARROW) {  // phones: the style sheet fills the screen, and the page is shown at its own size
             stage.style.width = stage.style.height = '';
+            popup.classList.remove('tips-left');
             popup.style.setProperty('--case-zoom', 1);
             popup.style.setProperty('--case-ui', 1);
             return;
@@ -92,7 +104,14 @@
         const ui = clamp(height * 1.65 / DESIGN_WIDTH, 1, 1.5);
         const rail = 48 * ui + 14;
         popup.style.setProperty('--case-ui', ui.toFixed(3));
-        const width = Math.min(vw - 2 * clamp(vw * 0.03, 16, 64) - rail, height * SHAPE);
+        let width = Math.min(vw - 2 * clamp(vw * 0.03, 16, 64) - rail, height * SHAPE);
+        // The controls' labels open to their right, so keep room for the longest one between the rail and the
+        // screen's edge, narrowing the window (still centred) by as much as that takes, up to 8%. A screen too
+        // narrow for that keeps the window's size and opens the labels to the left, over the window.
+        const room = (vw - width - rail) / 2, needed = 12 + tipWidth() + 8;
+        const short = Math.max(0, needed - room), right = 2 * short <= width * 0.08;
+        if (right) width -= 2 * short;
+        popup.classList.toggle('tips-left', !right);
         // Whole pixels, and centred on whole pixels, so the window's edges and the mat's lines stay sharp.
         const even = (size, room) => { const whole = Math.round(size); return (room - whole) % 2 ? whole - 1 : whole; };
         stage.style.width = `${even(width + rail, vw)}px`;
@@ -189,13 +208,16 @@
     }
 
     // Runs each time a frame lands on a page, including when the reader follows a link inside it.
-    function onFrameLoad(event) {
-        const frame = event.currentTarget, index = frames.indexOf(frame);
+    // Runs as soon as a page is ready (and again on load, which does nothing the second time for the same page).
+    function tidy(frame) {
+        const index = frames.indexOf(frame);
         if (frame.src === 'about:blank' || index < 0) return;
         frame.classList.add('is-ready');
         let doc;
         try { doc = frame.contentDocument; } catch {}
         if (!doc || !doc.body || !frame.contentWindow.location.href.startsWith('http')) return;  // another site: leave it as it is
+        if (tidied.has(doc)) return;
+        tidied.add(doc);
         if (!samePage(resolve(chapters[index].url), new URL(frame.contentWindow.location.href))) return;
         if (index === 0) popup.classList.toggle('is-dark', doc.documentElement.classList.contains('is-dark'));
         const last = index === chapters.length - 1;
@@ -251,7 +273,7 @@
     // cell, in a wave that spreads from the button that was pressed. Closing sends the wave back the other way.
     // The case study is set up ahead of time, while its reel is on screen, so none of this waits on loading.
     const still = matchMedia('(prefers-reduced-motion: reduce)');
-    const OPEN = 1150, CLOSE = 800;
+    const OPEN = 1150;
     let run = 0, preparedKey = '', origin = null;
 
     // What the visitor did with a case study goes to the site's own analytics: that it was opened, each further
@@ -283,11 +305,12 @@
     const STEPS = 3;      // tonal steps of the light, as in the reels
     const BAND = 0.5;     // width of the dithered edge where mat turns to paper, as a share of the whole distance
     const FORM = 0.34;    // width of the dithered edge where the mat itself forms, out ahead
-    const GAP = 0.62;     // how far the forming edge runs ahead of the turning one (must be more than FORM)
-    const GLOW = 0.5;     // reach of the light that runs ahead of that edge, in the same measure
-    const HOLD = GAP / (1 + BAND + GAP);  // the point in the wave where the mat is whole and no paper has begun
-    const dither = {target: 0, canvas: null, ctx: null, image: null, far: null, bayer: null, tones: null, cols: 0, rows: 0, at: 0, raf: 0,
-        mat: null, matCtx: null, lines: null};
+    const GLOW = 0.5;     // reach of the light that runs ahead of the turning edge, in the same measure
+    // Two movements, each 0 to 1: the mat forming out of nothing, and the mat turning to paper. They overlap when
+    // the page is ready, and the second waits, with the mat whole, when it is not.
+    const FORM_MS = 640, TURN_MS = 760, TURN_AFTER = 300;
+    const dither = {form: 0, turn: 0, wait: 0, tweens: {}, canvas: null, ctx: null, image: null, far: null, bayer: null, tones: null,
+        cols: 0, rows: 0, raf: 0, mat: null, matCtx: null, lines: null};
     const whole = {image: null, key: ''};  // the reels' mat drawing as a picture, for the whole screen
 
     function colourOf(value, fallback) {
@@ -388,18 +411,19 @@
         }
     }
 
-    // Paint the screen with the wave at `at`: 0 is nothing there yet, 1 is all paper. Going out from the button a
-    // cell is, in turn: paper; mat turning to paper; lit mat; mat still forming out of nothing; nothing.
-    function paint(at) {
-        const {image, far, bayer, tones} = dither, data = image.data;
-        const front = at * (1 + BAND + GAP) - GAP;  // the turning edge; the forming edge runs GAP ahead of it
+    // Paint the screen as it stands. Going out from the button a cell is, in turn: paper; mat turning to paper;
+    // lit mat; mat still forming out of nothing; nothing.
+    function paint() {
+        const {image, far, bayer, tones, form, turn, wait} = dither, data = image.data;
+        const formFront = form * (1 + FORM);                       // cells inside it have formed
+        const turnFront = turn * (1 + BAND + GLOW) - GLOW;         // cells inside it have turned to paper
         for (let i = 0, o = 0; i < far.length; i++, o += 4) {
-            const p = (front - far[i]) / BAND;
             const threshold = bayer[i];
-            // Paper already, or not formed yet: either way this cell of the screen is clear.
-            if (p > threshold || (front + GAP - far[i]) / FORM <= threshold) { data[o + 3] = 0; continue; }
+            const p = (turnFront - far[i]) / BAND;
+            if (p > threshold || (formFront - far[i]) / FORM <= threshold) { data[o + 3] = 0; continue; }
             // Light on the mat: strongest at the turning edge, falling away ahead of it, in dithered tonal steps.
-            let light = 1 + p * BAND / GLOW;
+            // While the page is still on its way, a faint light breathes out from the button instead.
+            let light = Math.max(1 + p * BAND / GLOW, wait * (1 - far[i] / 0.7));
             light = light <= 0 ? 0 : light >= 1 ? 1 : light * light * (3 - 2 * light);
             const stepped = Math.floor(light * STEPS + threshold) / STEPS;
             const level = ((light + (stepped - light) * 0.88) * 64 + 0.5 | 0) * 3;
@@ -410,40 +434,82 @@
         const ctx = dither.matCtx, {width, height} = dither.mat;
         ctx.globalCompositeOperation = 'source-over';
         ctx.clearRect(0, 0, width, height);
-        if (dither.lines && at > 0 && at < 1) {
+        if (dither.lines && form > 0 && turn < 1) {
             ctx.drawImage(dither.lines, 0, 0);
             ctx.globalCompositeOperation = 'destination-in';
             ctx.imageSmoothingEnabled = false;
             ctx.drawImage(dither.canvas, 0, 0, width, height);
         }
-        // The page sits under the screen, so it must be kept out of the part where nothing has formed yet: it is
-        // shown only inside the circle where the mat is already whole. Once everything is paper the limit goes.
-        const whole = (front + GAP - FORM) * dither.reach;
-        scroller.style.clipPath = at >= 1 ? '' : `circle(${Math.max(0, whole).toFixed(1)}px at ${dither.centre[0].toFixed(1)}px ${dither.centre[1].toFixed(1)}px)`;
-        dither.at = at;
+        // The page sits under the screen, so it is kept to the part where the mat is already whole: outside it there
+        // is only the reel behind. Once everything is paper the limit goes.
+        const whole = (formFront - FORM) * dither.reach;
+        scroller.style.clipPath = turn >= 1 ? '' : `circle(${Math.max(0, whole).toFixed(1)}px at ${dither.centre[0].toFixed(1)}px ${dither.centre[1].toFixed(1)}px)`;
     }
 
-    function wave(to, duration, done) {
-        cancelAnimationFrame(dither.raf);
-        const from = dither.at, started = performance.now();
-        const ease = t => (1 - Math.cos(Math.PI * t)) / 2;  // eases in and out: no sudden start or stop
-        const step = now => {
-            const t = Math.min(1, (now - started) / duration);
-            paint(from + (to - from) * ease(t));
-            if (t < 1) dither.raf = requestAnimationFrame(step);
-            else done?.();
-        };
-        dither.raf = requestAnimationFrame(step);
+    // Move form and/or turn towards new values: {form: [to, ms, delay], turn: [to, ms, delay]}. A movement already
+    // under way for a value is replaced. `done` runs once every movement has finished.
+    const ease = t => (1 - Math.cos(Math.PI * t)) / 2;  // eases in and out: no sudden start or stop
+    function animate(spec, done) {
+        const now = performance.now();
+        for (const [key, [to, ms, delay = 0]] of Object.entries(spec)) {
+            dither.tweens[key] = {from: dither[key], to, start: now + delay, ms: Math.max(1, ms)};
+        }
+        dither.done = done;
+        if (!dither.raf) dither.raf = requestAnimationFrame(step);
+    }
+    function step(now) {
+        dither.raf = 0;
+        let busy = false;
+        for (const [key, t] of Object.entries(dither.tweens)) {
+            const k = Math.min(1, Math.max(0, (now - t.start) / t.ms));
+            dither[key] = t.from + (t.to - t.from) * ease(k);
+            if (k < 1) busy = true; else delete dither.tweens[key];
+        }
+        // Waiting for the page: the mat is whole and nothing turns, so let the light breathe.
+        const waiting = popup.classList.contains('is-open') && !popup.classList.contains('is-closing') &&
+            !popup.classList.contains('is-lit') && dither.form >= 1;
+        dither.wait = waiting ? 0.32 * (0.5 - 0.5 * Math.cos(now / 520)) : 0;
+        paint();
+        if (busy || waiting) dither.raf = requestAnimationFrame(step);
+        else { const done = dither.done; dither.done = null; done?.(); }
     }
 
-    // Turn the mat to paper, once the window is up and its page is there.
+    // Turn the mat to paper once the window is up and its page is ready. Until then the mat forms, and waits.
     function reveal(token) {
         if (token !== run || !popup.classList.contains('is-open') || popup.classList.contains('is-closing')) return;
-        // If the page is somehow not ready, the mat still forms, and waits whole until there is paper to turn to.
-        const target = popup.classList.contains('is-lit') ? 1 : HOLD;
-        if (dither.target === target) return;
-        dither.target = target;
-        wave(target, Math.max(200, OPEN * (target - dither.at)), () => { if (token === run && target === 1) popup.classList.add('is-paper'); });
+        if (!popup.classList.contains('is-lit') || dither.tweens.turn || dither.turn >= 1) return;
+        const formLeft = dither.tweens.form ? Math.max(0, dither.tweens.form.start + dither.tweens.form.ms - performance.now()) : 0;
+        animate({turn: [1, TURN_MS, Math.max(0, formLeft - (FORM_MS - TURN_AFTER))]}, () => {
+            if (token === run && dither.turn >= 1) popup.classList.add('is-paper');
+        });
+    }
+
+    // The first page counts as ready once it is laid out and its own scripts have run (DOMContentLoaded), not when
+    // every picture and video on it has finished loading, which on a long page can take seconds.
+    const tidied = new WeakSet();
+    function watchReady(frame, onReady) {
+        let seenLoading = false, fired = false, firstInteractive = 0;
+        const done = () => { if (fired) return; fired = true; clearInterval(poll); onReady(); };
+        const poll = setInterval(() => {
+            let doc;
+            try { doc = frame.contentDocument; } catch { done(); return; }  // another site: nothing to wait for
+            if (!doc || !frame.contentWindow.location.href.startsWith('http')) return;
+            if (doc.readyState === 'loading') {
+                if (!seenLoading) { seenLoading = true; doc.addEventListener('DOMContentLoaded', () => setTimeout(done, 0), {once: true}); }
+                return;
+            }
+            if (doc.readyState === 'complete' || seenLoading) { done(); return; }
+            // First seen already interactive: its scripts may still be running, so give them a moment.
+            firstInteractive ||= performance.now();
+            if (performance.now() - firstInteractive > 250) done();
+        }, 30);
+        // A frame put on the page before it has an address fires a load for its empty starting page: not that one.
+        const loaded = () => {
+            try { if (!frame.contentWindow.location.href.startsWith('http')) return; } catch {}
+            frame.removeEventListener('load', loaded);
+            done();
+        };
+        frame.addEventListener('load', loaded);
     }
 
     // Build the frames for a link and start its first page, without showing anything.
@@ -454,6 +520,7 @@
         if (popup.classList.contains('is-open')) return;
         preparedKey = key;
         chapters = list;
+        tipMeasured = 0;
         renderChapters();
         fit();
         watcher.disconnect();
@@ -463,8 +530,14 @@
             const frame = document.createElement('iframe');
             frame.className = 'case-popup-frame';
             frame.title = chapter.title || 'Case study';
-            frame.addEventListener('load', onFrameLoad);
-            if (i === 0) frame.addEventListener('load', () => { if (key === preparedKey) { popup.classList.add('is-lit'); rest(frame); reveal(run); } });
+            frame.addEventListener('load', () => tidy(frame));
+            if (i === 0) watchReady(frame, () => {
+                tidy(frame);
+                if (key !== preparedKey) return;
+                popup.classList.add('is-lit');
+                rest(frame);
+                reveal(run);
+            });
             const slot = document.createElement('div');
             slot.className = 'case-popup-slot';
             slot.append(frame);
@@ -473,7 +546,6 @@
             return frame;
         });
         scroller.scrollTop = 0;
-        popup.querySelector('.case-popup-veil-title').textContent = chapters[0].title || '';
         load(0);
         mark(0);
     }
@@ -510,8 +582,13 @@
         setTimeout(() => { if (token === run && !thrifty()) load(current + 1); }, OPEN + 400);  // the next chapter, once the window has settled
         if (still.matches) { popup.classList.add('is-paper'); return; }
         setDither(origin);
-        paint(0);  // nothing yet
-        dither.target = 0;
+        cancelAnimationFrame(dither.raf);
+        dither.raf = 0;
+        dither.tweens = {};
+        dither.form = 0;
+        dither.turn = 0;
+        paint();  // nothing yet
+        animate({form: [1, FORM_MS]});
         reveal(token);
     }
 
@@ -537,8 +614,8 @@
         if (still.matches) { finish(); return; }
         // The paper turns back to mat and the mat unforms, both closing in on the button.
         setDither(origin);
-        dither.target = 0;
-        wave(0, CLOSE, finish);
+        const turning = dither.turn > 0 ? 420 : 0;
+        animate({turn: [0, turning || 1], form: [0, 420, turning ? 260 : 0]}, finish);
     }
 
     const listOf = link => {

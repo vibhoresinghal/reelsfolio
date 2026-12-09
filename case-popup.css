@@ -52,7 +52,7 @@
 }
 /* Over the page sits the dither screen: the reels' material (the section colour, ruled like the cutting mat),
    drawn in hard pixels. The script dissolves it cell by cell to show the paper underneath. If a page is somehow
-   not ready yet the mat simply waits, and shows the page's name if the wait drags on. */
+   not ready yet, the mat forms anyway and waits, whole, with a faint light breathing on it. */
 .case-popup-veil {
     position: absolute;
     inset: 0;
@@ -60,7 +60,6 @@
     display: grid;
     align-content: start;
     justify-items: center;
-    padding-top: calc(25cqh - 50px * var(--case-zoom, 1));
     pointer-events: none;
 }
 .case-popup-dither,
@@ -70,22 +69,6 @@
     top: 0;   /* sized by the script, in whole device pixels */
 }
 .case-popup-dither { image-rendering: pixelated; }
-.case-popup-veil-title {
-    position: relative;
-    margin: 0;
-    padding: 0 8%;
-    color: rgb(255 255 255 / 0.92);
-    font: 600 calc(100px * var(--case-zoom, 1))/1 Inter, system-ui, sans-serif;
-    letter-spacing: -0.04em;
-    text-align: center;
-    text-wrap: balance;
-    opacity: 0;
-}
-.case-popup.is-open:not(.is-lit):not(.is-closing) .case-popup-veil-title { opacity: 1; transition: opacity 0.4s ease 0.5s; }
-@media (max-width: 760px) {
-    .case-popup-veil { padding-top: 13cqh; }
-    .case-popup-veil-title { font-size: 46px; }
-}
 .case-popup-slot { background: #f4f1ea; }
 .case-popup.is-dark .case-popup-slot { background: #141311; }
 .case-popup-window:focus { outline: none; }
@@ -214,7 +197,7 @@
 .case-popup-chapter::after {
     content: attr(data-tip);
     position: absolute;
-    right: calc(100% + 12px);
+    left: calc(100% + 12px);
     top: 50%;
     padding: 7px 11px;
     border-radius: 999px;
@@ -224,8 +207,14 @@
     white-space: nowrap;
     pointer-events: none;
     opacity: 0;
-    transform: translate(6px, -50%);
+    transform: translate(-6px, -50%);
     transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.case-popup.tips-left .case-popup-btn::after,
+.case-popup.tips-left .case-popup-chapter::after {
+    left: auto;
+    right: calc(100% + 12px);
+    transform: translate(6px, -50%);
 }
 @media (hover: hover) {
     .case-popup-btn:hover::after,
@@ -249,5 +238,5 @@
     .case-popup-btn::after, .case-popup-chapter::after { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
-    .case-popup-backdrop, .case-popup-window, .case-popup-rail, .case-popup-veil, .case-popup-veil-title, .case-popup-frame, .case-popup-btn, .case-popup-chapter, .case-popup-btn::after, .case-popup-chapter::after { transition: none !important; }
+    .case-popup-backdrop, .case-popup-window, .case-popup-rail, .case-popup-veil, .case-popup-frame, .case-popup-btn, .case-popup-chapter, .case-popup-btn::after, .case-popup-chapter::after { transition: none !important; }
 }
