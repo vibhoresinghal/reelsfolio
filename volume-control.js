@@ -14,6 +14,8 @@
     let observedFrame = null;
     const hover = matchMedia('(hover: hover) and (pointer: fine)');
     const expandable = matchMedia('(min-width: 601px) and (hover: hover) and (pointer: fine)');
+    const EXPANDED_WIDTH = 208;              // the sideways control, open
+    const MIN_LENGTH = 150, MAX_LENGTH = 196; // the downward control, open, button included
 
     function syncVolume() {
         const value = isMuted ? 0 : Math.round(playbackVolume * 100);
@@ -118,7 +120,17 @@
         // must not be baked into the sound control's permanent offset.
         const railTop = rail.offsetTop - rail.offsetHeight / 2;
         const top = Math.min(frameTop, railTop - 48 - 24);
-        control.style.setProperty('--volume-offset', (Math.max(safeTop, top) - railTop) + 'px');
+        const offset = Math.max(safeTop, top) - railTop;
+        control.style.setProperty('--volume-offset', offset + 'px');
+        // Beside a landscape video the rail sits near the screen's right edge, so a slider opening sideways would
+        // run off it. There the control opens downward instead, into the gap above the rail's first button.
+        const left = rail.getBoundingClientRect().left;
+        const vertical = left + EXPANDED_WIDTH > window.innerWidth - 12;
+        control.toggleAttribute('data-vertical', vertical);
+        if (vertical) {
+            const room = -offset - 14;  // from the control's top down to the rail's first button, less a gap
+            control.style.setProperty('--volume-length', Math.round(Math.max(MIN_LENGTH, Math.min(MAX_LENGTH, room))) + 'px');
+        }
         control.setAttribute('data-positioned', '');
         control.toggleAttribute('data-frame-pending', !frame.classList.contains('has-first-frame'));
     }

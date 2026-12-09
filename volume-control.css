@@ -105,6 +105,32 @@
     width: 16px; height: 16px; border: 0; border-radius: 50%;
     background: #f4efe6; box-shadow: 0 2px 5px #0005;
 }
+/* Downward: beside a landscape video there is no room to the right, so the control grows down from its
+   button and the slider stands upright (louder at the top). The slider is turned, not rebuilt, so it keeps
+   its track and thumb. */
+#fixedNavArrows #volumeControl[data-vertical] {
+    flex-direction: column;
+    transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease, visibility 0s linear 0.4s !important;
+}
+#fixedNavArrows #volumeControl[data-vertical].is-expanded {
+    width: 48px;
+    height: var(--volume-length, 184px);
+}
+#volumeControl[data-vertical] .volume-slider-wrap {
+    position: relative;
+    flex: 1 1 auto;
+    width: 48px;
+    height: auto;
+    min-height: 0;
+    padding: 0;
+}
+#volumeControl[data-vertical] #videoVolume {
+    position: absolute;
+    left: 50%;
+    top: calc(50% - 4px);
+    width: calc(var(--volume-length, 184px) - 48px - 28px);
+    transform: translate(-50%, -50%) rotate(-90deg);
+}
 #volumeControl .volume-toggle:focus-visible { outline: 2px solid #f4efe6; outline-offset: -5px; }
 #videoVolume:focus-visible { outline: 1px solid #f4efe6; outline-offset: 3px; border-radius: 4px; }
 body.desktop-fullscreen-mode #fixedNavArrows #volumeControl { display: none !important; }
