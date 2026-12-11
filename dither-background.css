@@ -210,7 +210,9 @@ body.initial-media-pending #grid-glow-studio { visibility: hidden; pointer-event
 .background-reset:hover { color: white; }
 .background-controller :focus-visible { outline: 2px solid #d2e5d7; outline-offset: 4px; }
 body.desktop-fullscreen-mode .background-controller { display: none; }
-body.desktop-fullscreen-mode .dither-background { opacity: 0; }
+/* Fullscreen is plain black. Rendering is suspended there, so the canvas must hide at
+   once (no fade of a frozen frame), and must outrank :root[data-dither-active]. */
+:root body.desktop-fullscreen-mode .dither-background { opacity: 0; transition: none; }
 @media (max-width: 600px) {
     /* Fade to the mobile video's black surround before intro classes expire. */
     :root body .bg-layer { opacity: 0; transition: opacity 700ms ease-in-out !important; }
