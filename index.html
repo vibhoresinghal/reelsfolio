@@ -39,9 +39,9 @@
     <link rel="preconnect" href="https://img.vibhoresinghal.com" crossorigin>
 
     <!-- Preload critical resources -->
-    <link rel="preload" href="videos.json?v=10" as="fetch" crossorigin>
+    <link rel="preload" href="videos.json?v=11" as="fetch" crossorigin>
     <!-- The intro appears as soon as this still loads; the video replaces it once a frame is decoded. -->
-    <link rel="preload" href="assets/posters/landing.jpg" as="image" type="image/jpeg" fetchpriority="high">
+    <link rel="preload" href="assets/posters/just-a-start.jpg" as="image" type="image/jpeg" fetchpriority="high">
 
     <!-- Favicon -->
     <link rel="icon" type="image/svg+xml" href="assets/favicon.svg">
@@ -745,6 +745,23 @@
         .video-section.active .video-frame {
             opacity: 1;
             transform: none;
+        }
+
+        /* Each reel's opening frame as a still, under its video, so scrolling
+           shows every reel at once instead of waiting on video data. */
+        .video-poster {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            pointer-events: none;
+            user-select: none;
+            -webkit-user-drag: none;
+        }
+
+        body.desktop-fullscreen-mode .video-poster {
+            display: none;
         }
 
         /* R2/HTML5 video - scale to fill vertical 9:16 frame */
@@ -2638,6 +2655,10 @@
                 object-position: center bottom;
             }
 
+            .video-poster {
+                object-position: center bottom;
+            }
+
 
             /* Content overlay: above seekbar within shortened frame */
             .content-info-left {
@@ -2753,6 +2774,11 @@
                 object-fit: contain !important;
                 object-position: center center !important;
                 background: transparent !important;
+            }
+
+            .video-section.landscape-mode .video-poster {
+                object-fit: contain;
+                object-position: center center;
             }
 
 
@@ -3937,7 +3963,7 @@
         async function initApp() {
             try {
                 // Bump ?v= here and in the preload at the top whenever videos.json changes.
-                const response = await fetch('videos.json?v=10');
+                const response = await fetch('videos.json?v=11');
                 videosData = rewriteMediaTree(await response.json());
                 applyMediaOriginPreconnects();
 
@@ -4191,6 +4217,7 @@
                                 </div>
                                 
                                 <div class="video-frame" data-tap-video="${video.id}">
+                                    ${video.poster ? `<img class="video-poster" src="${video.poster}" alt="" decoding="async" fetchpriority="low" draggable="false">` : ''}
                                     <video id="${video.id}" data-src="${video.src}" muted playsinline loop preload="none"></video>
                                     <div class="video-buffering" aria-hidden="true"><span class="video-buffering-ring"></span></div>
                                     <div class="play-overlay-btn" id="btn-${video.id}">
@@ -4340,6 +4367,7 @@
         // Optimized scroll handler
         function handleScroll(e) {
             updateNavArrows();
+            updateBufferAhead();
         }
 
         // Update fixed navigation arrows based on current scroll position
@@ -4463,7 +4491,9 @@
                         }
                     }
                 });
-            }, { rootMargin: '100% 0px 100% 0px', threshold: 0 }); // Preload 1 viewport ahead
+            // Covers show the reels around this one, so only the reel on screen and
+            // the next one load video data; more would compete with the one playing.
+            }, { rootMargin: '0px', threshold: 0.5 });
 
             document.querySelectorAll('.video-section').forEach(section => {
                 lazyLoadObserver.observe(section);
@@ -4480,6 +4510,39 @@
             const waiting = [...reelsWaitingForIntro];
             reelsWaitingForIntro.clear();
             waiting.forEach(lazyLoadVideo);
+            updateBufferAhead();
+        }
+
+        // The reel on screen and the one after it keep buffering while paused, so
+        // pressing play or scrolling on starts without a wait. Covers show every
+        // other reel, so those hold only their opening frame.
+        let bufferAheadKey = '';
+        function videosToBufferAhead() {
+            if (navigator.connection && navigator.connection.saveData) return [];
+            const id = getCurrentVideoId();
+            const current = document.getElementById(id === 'landing' ? 'landing-video' : id);
+            const section = current && current.closest('.landing-section, .video-section');
+            const nextSection = section && section.nextElementSibling;
+            const next = nextSection && nextSection.classList.contains('video-section')
+                ? document.getElementById(nextSection.getAttribute('data-video-id')) : null;
+            return [current, next].filter(Boolean);
+        }
+        function shouldBufferAhead(video) {
+            return !introHasPriority && videosToBufferAhead().includes(video);
+        }
+        function updateBufferAhead() {
+            if (introHasPriority) return;
+            const videos = videosToBufferAhead();
+            const key = videos.map(video => video.id).join('|');
+            if (key === bufferAheadKey) return;
+            bufferAheadKey = key;
+            videos.forEach(video => {
+                lazyLoadVideo(video.id);
+                video.preload = 'auto';
+            });
+            document.querySelectorAll('.video-section video, .landing-section video').forEach(video => {
+                if (!videos.includes(video) && video.paused && video.readyState >= 2) video.preload = 'metadata';
+            });
         }
         function initIntroPriority() {
             const landingVideo = document.getElementById('landing-video');
@@ -4721,7 +4784,7 @@
                 if (video.readyState < 2 || video.seeking) return;
                 frame.classList.add('has-first-frame', 'loaded');
                 // Allow the browser to stop speculative buffering of paused previews.
-                if (video.paused) video.preload = 'metadata';
+                if (video.paused && !shouldBufferAhead(video)) video.preload = 'metadata';
                 video.removeEventListener('loadedmetadata', prepareOpeningFrame);
                 video.removeEventListener('loadeddata', showFrame);
                 video.removeEventListener('seeked', showFrame);

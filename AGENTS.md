@@ -1,0 +1,63 @@
+# Working on ReelsFolio
+
+The site at vibhoresinghal.com/reelsfolio. Plain HTML, CSS and JavaScript, no build
+step. GitHub Pages publishes `main`, so a push to `main` is a release.
+
+- `index.html` holds the page, its styles and most of its script.
+- `videos.json` lists the intro video and every reel. The page reads everything from it.
+- The videos live in an R2 bucket, served from `video.vibhoresinghal.com`. They are
+  not in this repository.
+- `ENVIRONMENT_LAB.md` documents the background and its controls.
+
+## Adding or changing a video
+
+Every video must have a cover: a small JPEG of its opening frame, in `assets/posters/`.
+The page shows the cover at once and puts the video over it when a frame has loaded,
+so a visitor who scrolls sees every reel straight away. Do this every time a video is
+added, replaced or removed, without being asked:
+
+1. Upload the video to the R2 bucket and add or edit its entry in `videos.json`
+   (`src`, `id`, `bgColor`, and so on). Do not write the `poster` line by hand.
+2. Run `node scripts/make-posters.mjs`. It:
+   - makes a cover for each video that has none, or whose file has changed since
+     its cover was made (it compares the file's ETag with `assets/posters/posters.json`);
+   - writes `poster` (or `profilePoster` for the intro) into `videos.json`;
+   - keeps the intro cover's preload in the head of `index.html` current;
+   - bumps `videos.json?v=` in both places in `index.html` and records the new
+     version in `tests/case-popup.test.cjs`.
+3. Run the tests (below). `tests/posters.test.cjs` fails if any video lacks a cover.
+4. Commit `videos.json`, `index.html`, the test, and everything in `assets/posters/`.
+
+Notes on the script:
+
+- Covers are named after the video file (`Delhi in a lapse.mp4` gives
+  `delhi-in-a-lapse.jpg`), so reels sharing one file share one cover.
+- A replaced video keeps its URL. The script notices through the ETag; use `--force`
+  to remake every cover regardless, and `--check` to only report.
+- It needs `ffmpeg`, or macOS with the Xcode command line tools (it then uses
+  `scripts/poster-frame.swift` and `sips`). It reads only the start of each video,
+  not the whole file.
+- A cover is the true opening frame, so that it matches the paused video exactly.
+  A video that opens on black gets a black cover; fix that in the video, not the cover.
+- Covers stay under about 100 KB. Do not raise `ENCODE_STEPS` or `MAX_BYTES` without
+  the user's say-so: covers exist to be fast.
+
+## How loading works
+
+Keep these when changing the page:
+
+- The page appears as soon as the intro's cover has loaded. It must not wait for video data.
+- On arrival the intro video has the connection to itself. Reels start loading once
+  it has a frame, the visitor scrolls, or six seconds pass.
+- The reel on screen and the one after it buffer ahead while paused. Other reels
+  hold only their opening frame. Visitors with Data Saver on get no buffering ahead.
+- Videos have no `src` until they are needed; `data-src` carries the address.
+
+## Checks
+
+- Tests: `for f in tests/*.cjs; do node "$f"; done`. `tests/analytics-worker.test.cjs`
+  was already failing on 11 December 2026, before the loading work.
+- Look at the page: `python3 -m http.server 8765 --bind 127.0.0.1`, then open
+  http://127.0.0.1:8765. This server does not compress files, so throttled timings
+  read slower than the live site.
+- When a CSS or script file changes, bump its `?v=` in `index.html`.
