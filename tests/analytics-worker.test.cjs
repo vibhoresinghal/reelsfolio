@@ -16,6 +16,9 @@ for table,rows in d['seed'].items():
   c.execute('INSERT INTO '+table+' ('+','.join(keys)+') VALUES ('+','.join('?' for k in keys)+')',[row[k] for k in keys])
 print(json.dumps([{'results':[dict(r) for r in c.execute(q['sql'],q['args'])]} for q in d['queries']]))
 `;
+// macOS ships only `python3`; Windows and some Linux setups only `python`.
+const python=['python3','python'].find(name=>spawnSync(name,['--version']).status===0);
+assert.ok(python,'these tests run the reporting SQL through Python: install Python 3');
 function worker() {
     const now=Date.now(),day=86400000;
     const records=[
@@ -48,7 +51,7 @@ function worker() {
     ].map(([session_id,offset,action,payload])=>({session_id,ts:now+offset,action,payload:JSON.stringify(payload)})));
     const schema=fs.readFileSync(require.resolve('../schema.sql'),'utf8');
     const run=queries=>{
-        const result=spawnSync('python',['-c',sqlite],{input:JSON.stringify({schema,seed:{sessions,events},queries}),encoding:'utf8'});
+        const result=spawnSync(python,['-c',sqlite],{input:JSON.stringify({schema,seed:{sessions,events},queries}),encoding:'utf8'});
         assert.equal(result.status,0,result.stderr);
         return JSON.parse(result.stdout);
     };

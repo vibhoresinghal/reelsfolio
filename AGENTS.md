@@ -55,8 +55,8 @@ Keep these when changing the page:
 
 ## Checks
 
-- Tests: `for f in tests/*.cjs; do node "$f"; done`. `tests/analytics-worker.test.cjs`
-  was already failing on 11 December 2026, before the loading work.
+- Tests: `for f in tests/*.cjs; do node "$f"; done`. All ten files should pass.
+  `tests/analytics-worker.test.cjs` needs Python 3 for its SQLite checks.
 - Look at the page: `python3 -m http.server 8765 --bind 127.0.0.1`, then open
   http://127.0.0.1:8765. This server does not compress files, so throttled timings
   read slower than the live site.
