@@ -79,7 +79,7 @@ the applied hue rotation. The original version 2 default fixture stays unchanged
 Paste it into chat to share a look. If clipboard access is unavailable, a selected,
 read-only text field provides the same JSON for manual copying.
 
-**Foliage light** uses the real `olive-bough-mask.webp` alpha texture. Window placement,
+**Foliage light** uses the real `olive-bough-mask-768.webp` alpha texture. Window placement,
 clip shape, crossbars, flipped tree placement, radial falloff, and sway are derived
 from the frozen production scene. Only that window footprint lights the mat.
 The combined **Window & leaves** controls expose leaf blur (0–100px), shadow depth,
@@ -150,7 +150,7 @@ regression checks, not a runtime fetch.
 
 - `environment-production.css` contains the frozen appearance and foliage animation.
 - `background-runtime.js` renders the cutting-mat grid and prepares the foliage.
-- `assets/environment/olive-bough.webp` supplies the original environment; `olive-bough-mask.webp` supplies the approved dither silhouette.
+- `assets/environment/olive-bough.webp` supplies the original environment; `olive-bough-mask-768.webp` (the alpha of `olive-bough.png` at 768 px) supplies the approved dither silhouette.
 - `assets/environment/PROMPTS.md` records the retained texture's provenance.
 
 Mobile does not request the foliage texture. Desktop waits for image decoding

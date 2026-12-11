@@ -109,7 +109,7 @@ test('JSON exports the current unsaved controls, hidden fine tuning, and other l
     assert.equal(exported.looks.drift.detail, 78);
     assert.deepEqual(exported.looks.water, lookSettings({ style: 'water' }));
     assert.ok(!Object.hasOwn(exported.looks, 'unknown'));
-    assert.equal(exported.foliage.mask, 'assets/environment/olive-bough-mask.webp');
+    assert.equal(exported.foliage.mask, 'assets/environment/olive-bough-mask-768.webp');
     assert.equal(JSON.stringify(drafts), before, 'export must not mutate remembered looks');
     assert.deepEqual(JSON.parse(exportSettings(null, null)).settings, defaults);
 });

@@ -20,7 +20,9 @@
             hoverFollow: 100, clickStrength: 165, clickRadius: 210, clickDuration: 1800 } }
     });
     const defaults = Object.freeze({ enabled: true, strength: 29, saturation: 250, matBrightness: 29, pixelSize: 2.5, grid: true, style: 'foliage', seed: 7, ...ditherDefaults, ...foliageDefaults, ...looks.foliage.settings });
-    const foliageMask = 'assets/environment/olive-bough-mask.webp';
+    // Only the alpha channel is read, and the mask is drawn at most 768 px wide,
+    // so this is olive-bough.png's alpha at 768 px, WebP quality 70.
+    const foliageMask = 'assets/environment/olive-bough-mask-768.webp';
     function normalize(value) {
         const input = value && typeof value === 'object' ? value : {};
         const style = typeof input.style === 'string' && Object.hasOwn(looks, input.style) ? input.style : defaults.style;

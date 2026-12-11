@@ -203,7 +203,7 @@
   },
   "foliage": {
     "scene": "olive-bough",
-    "mask": "assets/environment/olive-bough-mask.webp",
+    "mask": "assets/environment/olive-bough-mask-768.webp",
     "placement": "environment-default.json"
   },
   "sectionColors": {
