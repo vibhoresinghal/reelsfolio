@@ -48,9 +48,12 @@ Keep these when changing the page:
 
 - The page appears as soon as the intro's cover has loaded. It must not wait for video data.
 - On arrival the intro video has the connection to itself. Reels start loading once
-  it has a frame, the visitor scrolls, or six seconds pass.
+  it has a frame, the visitor scrolls, or six seconds pass (twenty on a slow connection).
 - The reel on screen and the one after it buffer ahead while paused. Other reels
   hold only their opening frame. Visitors with Data Saver on get no buffering ahead.
+- On a slow connection (Chrome reports 3G or slower) only the reel on screen
+  buffers, and the intro's six-second fallback becomes twenty. Safari does not
+  report its connection, so it always gets the normal behaviour.
 - Videos have no `src` until they are needed; `data-src` carries the address.
 
 ## Checks

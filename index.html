@@ -4327,6 +4327,13 @@
             const mainContainer = document.getElementById('mainScrollContainer');
             if (mainContainer) {
                 mainContainer.addEventListener('scroll', throttle(handleScroll, 100));
+                // The throttle above can drop the last scroll event of a jump, so check
+                // which reels should buffer again once scrolling has settled.
+                let bufferAheadSettle = null;
+                mainContainer.addEventListener('scroll', () => {
+                    clearTimeout(bufferAheadSettle);
+                    bufferAheadSettle = setTimeout(updateBufferAhead, 150);
+                }, { passive: true });
             }
 
             // Mark landing video frame as loaded when video is ready
@@ -4481,9 +4488,9 @@
                         if (videoId) {
                             lazyLoadVideo(videoId);
                         }
-                        // Also preload the next video
+                        // Also preload the next video, unless the connection is too slow to spare
                         const nextSection = section.nextElementSibling;
-                        if (nextSection && nextSection.classList.contains('video-section')) {
+                        if (!isSlowConnection() && nextSection && nextSection.classList.contains('video-section')) {
                             const nextVideoId = nextSection.getAttribute('data-video-id');
                             if (nextVideoId) {
                                 lazyLoadVideo(nextVideoId);
@@ -4517,6 +4524,12 @@
         // pressing play or scrolling on starts without a wait. Covers show every
         // other reel, so those hold only their opening frame.
         let bufferAheadKey = '';
+        // Chrome and Android report the connection; Safari does not, so there this is
+        // always false and the normal behaviour applies.
+        function isSlowConnection() {
+            const connection = navigator.connection;
+            return !!connection && (connection.saveData || /^(slow-2g|2g|3g)$/.test(connection.effectiveType || ''));
+        }
         function videosToBufferAhead() {
             if (navigator.connection && navigator.connection.saveData) return [];
             const id = getCurrentVideoId();
@@ -4525,7 +4538,8 @@
             const nextSection = section && section.nextElementSibling;
             const next = nextSection && nextSection.classList.contains('video-section')
                 ? document.getElementById(nextSection.getAttribute('data-video-id')) : null;
-            return [current, next].filter(Boolean);
+            // On a slow connection, all of it goes to the reel being watched.
+            return (isSlowConnection() ? [current] : [current, next]).filter(Boolean);
         }
         function shouldBufferAhead(video) {
             return !introHasPriority && videosToBufferAhead().includes(video);
@@ -4541,8 +4555,14 @@
                 video.preload = 'auto';
             });
             document.querySelectorAll('.video-section video, .landing-section video').forEach(video => {
-                if (!videos.includes(video) && video.paused && video.readyState >= 2) video.preload = 'metadata';
+                // Reels left behind stop buffering; their cover stands in for them.
+                if (!videos.includes(video) && video.paused && video.getAttribute('src')) video.preload = 'metadata';
             });
+            // A connection that slows down mid-visit stops buffering the next reel.
+            if (navigator.connection && !updateBufferAhead.watching) {
+                updateBufferAhead.watching = true;
+                navigator.connection.addEventListener?.('change', () => { bufferAheadKey = ''; updateBufferAhead(); });
+            }
         }
         function initIntroPriority() {
             const landingVideo = document.getElementById('landing-video');
@@ -4550,7 +4570,9 @@
             if (!landingVideo || landingVideo.readyState >= 2 || getCurrentVideoId() !== 'landing') { releaseIntroPriority(); return; }
             ['loadeddata', 'playing', 'error'].forEach(type => landingVideo.addEventListener(type, releaseIntroPriority, { once: true }));
             container?.addEventListener('scroll', () => { if (container.scrollTop > 2) releaseIntroPriority(); }, { passive: true });
-            setTimeout(releaseIntroPriority, 6000);
+            // A fallback for a stalled intro. On a slow connection a reel starting early
+            // would only slow the intro down further, so give it much longer there.
+            setTimeout(releaseIntroPriority, isSlowConnection() ? 20000 : 6000);
         }
 
         // Nearby reels need actual frame data, not just duration/dimensions.
