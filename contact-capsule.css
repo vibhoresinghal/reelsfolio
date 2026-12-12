@@ -52,6 +52,27 @@ body:has(.video-section.active.landscape-mode) .contact-capsule {
     top: max(16px, calc((100vh - var(--desktop-landscape-width) * 9 / 16) / 2));
 }
 
+/* The initials and name together are a way home: they take you back to the intro. */
+.contact-capsule-home {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 36px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: none;
+    color: inherit;
+    font: inherit;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.contact-capsule-home:focus { outline: none; }
+.contact-capsule-home:focus-visible .contact-capsule-avatar { outline: 2px solid rgba(255, 255, 255, 0.9); outline-offset: 2px; }
+.contact-capsule-home:hover .contact-capsule-name { color: #fff; }
+.contact-capsule-home:active .contact-capsule-avatar { transform: rotate(-8deg) translate(1px, 2px) scale(0.94); transition-duration: 0.08s; }
+
 .contact-capsule-avatar {
     flex: 0 0 36px;
     height: 36px;

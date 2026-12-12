@@ -29,7 +29,7 @@
     <script defer src="dither-background.js?v=22"></script>
     <script defer src="animation-visibility.js"></script>
     <script defer src="volume-control.js?v=5"></script>
-    <script defer src="contact-capsule.js?v=6"></script>
+    <script defer src="contact-capsule.js?v=7"></script>
     <link rel="stylesheet" href="case-popup.css?v=8">
     <script defer src="case-popup.js?v=10"></script>
 
@@ -3675,7 +3675,7 @@
         }
     </style>
     <link rel="stylesheet" href="volume-control.css?v=5">
-    <link rel="stylesheet" href="contact-capsule.css?v=11">
+    <link rel="stylesheet" href="contact-capsule.css?v=12">
     <link rel="stylesheet" href="dither-background.css?v=14">
 </head>
 
@@ -3736,8 +3736,10 @@
     <!-- Video controls: sound is anchored independently above the action stack. -->
     <!-- Your initials in the top-left corner on every reel; opens on hover or keyboard focus into your name and contact links. -->
     <nav class="contact-capsule" id="contactCapsule" aria-label="Contact Vibhore">
-        <span class="contact-capsule-avatar" aria-hidden="true">VS</span>
-        <span class="contact-capsule-name">Vibhore<span> Singhal</span></span>
+        <button class="contact-capsule-home" type="button" aria-label="Vibhore Singhal, back to the start">
+            <span class="contact-capsule-avatar" aria-hidden="true">VS</span>
+            <span class="contact-capsule-name" aria-hidden="true">Vibhore<span> Singhal</span></span>
+        </button>
         <span class="contact-capsule-links">
             <a class="contact-capsule-resume" href="https://vibhoresinghal.com/resume.html" target="_blank" rel="noopener noreferrer" data-label="resume"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7" /><path d="M8.5 7H17v8.5" /></svg>Resume</a>
             <a class="contact-capsule-li" href="https://www.linkedin.com/in/vibhoresinghal" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn" data-tip="LinkedIn" data-label="linkedin"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M6.5 8.25H3.25V21H6.5V8.25ZM4.875 3A1.88 1.88 0 1 0 4.875 6.76 1.88 1.88 0 0 0 4.875 3ZM21 13.7c0-3.84-2.05-5.63-4.79-5.63-2.2 0-3.19 1.21-3.74 2.06V8.25H9.22V21h3.25v-6.32c0-1.67.32-3.29 2.39-3.29 2.04 0 2.06 1.91 2.06 3.4V21H21v-7.3Z" /></svg></a>

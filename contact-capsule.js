@@ -28,6 +28,13 @@
     }
     // Moving away mid-hint closes it at once.
     capsule.addEventListener('pointerenter', () => { clearTimeout(timer); capsule.classList.remove('is-open'); });
+    // The initials and name take you back to the intro, from any reel.
+    capsule.querySelector('.contact-capsule-home')?.addEventListener('click', () => {
+        capsule.classList.remove('is-open');
+        if (typeof window.scrollToVideo === 'function') window.scrollToVideo(0, true);
+        else document.querySelector('.landing-section')?.scrollIntoView({behavior: 'smooth'});
+    });
+
     // The round links' names, shown below each one. The label lives outside the capsule, whose clip would cut it.
     const tip = document.createElement('span');
     tip.className = 'contact-capsule-tip';
