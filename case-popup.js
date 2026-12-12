@@ -136,7 +136,8 @@
         });
         openLink.href = chapters[index].url;
         if (popup.classList.contains('is-open')) {
-            if (!thrifty()) load(index + 1);  // have the next chapter waiting below
+            // Have the next chapter waiting below, but not during the opening: starting it then would freeze the wave.
+            if (!thrifty() && popup.classList.contains('is-paper')) load(index + 1);
             if (index > visit.furthest) {
                 visit.furthest = index;
                 report('case_chapter', {label: chapters[index].title || '', chapter: index + 1, videoId: visit.videoId});
@@ -273,7 +274,6 @@
     // cell, in a wave that spreads from the button that was pressed. Closing sends the wave back the other way.
     // The case study is set up ahead of time, while its reel is on screen, so none of this waits on loading.
     const still = matchMedia('(prefers-reduced-motion: reduce)');
-    const OPEN = 1150;
     let run = 0, preparedKey = '', origin = null;
 
     // What the visitor did with a case study goes to the site's own analytics: that it was opened, each further
@@ -459,6 +459,11 @@
     }
     function step(now) {
         dither.raf = 0;
+        // A frame the browser could not draw in time is waited out, not skipped: the movements resume where they
+        // were instead of jumping ahead to where the clock says they should be.
+        const late = dither.last ? now - dither.last - 50 : 0;
+        if (late > 0) for (const t of Object.values(dither.tweens)) t.start += late;
+        dither.last = now;
         let busy = false;
         for (const [key, t] of Object.entries(dither.tweens)) {
             const k = Math.min(1, Math.max(0, (now - t.start) / t.ms));
@@ -471,7 +476,7 @@
         dither.wait = waiting ? 0.32 * (0.5 - 0.5 * Math.cos(now / 520)) : 0;
         paint();
         if (busy || waiting) dither.raf = requestAnimationFrame(step);
-        else { const done = dither.done; dither.done = null; done?.(); }
+        else { dither.last = 0; const done = dither.done; dither.done = null; done?.(); }
     }
 
     // Turn the mat to paper once the window is up and its page is ready. Until then the mat forms, and waits.
@@ -480,43 +485,45 @@
         if (!popup.classList.contains('is-lit') || dither.tweens.turn || dither.turn >= 1) return;
         const formLeft = dither.tweens.form ? Math.max(0, dither.tweens.form.start + dither.tweens.form.ms - performance.now()) : 0;
         animate({turn: [1, TURN_MS, Math.max(0, formLeft - (FORM_MS - TURN_AFTER))]}, () => {
-            if (token === run && dither.turn >= 1) popup.classList.add('is-paper');
+            if (token === run && dither.turn >= 1) { popup.classList.add('is-paper'); loadNextSoon(token); }
         });
     }
 
-    // The first page counts as ready once it is laid out and its own scripts have run (DOMContentLoaded), not when
-    // every picture and video on it has finished loading, which on a long page can take seconds.
+    // The first page counts as ready once it has finished starting up: loaded, its own load-time work done (the
+    // page lays its scroll animations out again on load, a burst of work of its own), and the browser idle. Turning
+    // to paper any earlier would put that work in the middle of the wave. A page whose pictures are slow to arrive
+    // waits no more than a second and a half after its scripts have run (DOMContentLoaded).
     const tidied = new WeakSet();
     function watchReady(frame, onReady) {
-        let seenLoading = false, fired = false, firstInteractive = 0;
+        let fired = false, settling = false, startedAt = 0;
+        // Drawing the page for the first time can hold the screen up for a moment, so ready means drawn: two frames
+        // of the reels' own have gone by since.
+        const drawn = () => requestAnimationFrame(() => requestAnimationFrame(done));
         const done = () => { if (fired) return; fired = true; clearInterval(poll); onReady(); };
-        const poll = setInterval(() => {
-            let doc;
-            try { doc = frame.contentDocument; } catch { done(); return; }  // another site: nothing to wait for
-            if (!doc || !frame.contentWindow.location.href.startsWith('http')) return;
-            if (doc.readyState === 'loading') {
-                if (!seenLoading) { seenLoading = true; doc.addEventListener('DOMContentLoaded', () => setTimeout(done, 0), {once: true}); }
-                return;
-            }
-            if (doc.readyState === 'complete' || seenLoading) { done(); return; }
-            // First seen already interactive: its scripts may still be running, so give them a moment.
-            firstInteractive ||= performance.now();
-            if (performance.now() - firstInteractive > 250) done();
-        }, 30);
-        // A frame put on the page before it has an address fires a load for its empty starting page: not that one.
-        const loaded = () => {
-            try { if (!frame.contentWindow.location.href.startsWith('http')) return; } catch {}
-            frame.removeEventListener('load', loaded);
-            done();
+        const settle = win => {
+            if (settling) return;
+            settling = true;
+            if (win.requestIdleCallback) win.requestIdleCallback(drawn, {timeout: 300});
+            else setTimeout(drawn, 50);
         };
-        frame.addEventListener('load', loaded);
+        const poll = setInterval(() => {
+            let win, doc;
+            try { win = frame.contentWindow; doc = frame.contentDocument; } catch { done(); return; }  // another site: nothing to wait for
+            if (!doc || !win.location.href.startsWith('http')) return;  // still the empty page a new frame starts with
+            if (doc.readyState === 'complete') { settle(win); return; }
+            const nav = win.performance.getEntriesByType('navigation')[0];
+            if (nav && nav.domContentLoadedEventEnd > 0) {
+                startedAt ||= performance.now();
+                if (performance.now() - startedAt > 1500) done();
+            }
+        }, 30);
     }
 
-    // Build the frames for a link and start its first page, without showing anything.
-    function prepare(list) {
+    // Build the frames for a link and, unless told to hold, start its first page, without showing anything.
+    function prepare(list, start = true) {
         if (!popup) build();
         const key = JSON.stringify(list);
-        if (key === preparedKey) return;
+        if (key === preparedKey) { if (start && !popup.classList.contains('is-open')) load(0); return; }
         if (popup.classList.contains('is-open')) return;
         preparedKey = key;
         chapters = list;
@@ -546,8 +553,34 @@
             return frame;
         });
         scroller.scrollTop = 0;
-        load(0);
+        if (start) load(0);
         mark(0);
+    }
+
+    // A page starting up takes the whole of the browser's attention for a moment (on a laptop its scripts run for
+    // about half a second in three bursts; longer on a phone), and the reels share that attention with it. Started
+    // during the opening, those bursts freeze the wave. So a page is started well ahead of time, or, when it is
+    // asked for before then, its files are only downloaded at first, which costs no attention, and the page is
+    // started once the mat has formed: its bursts then fall while the mat only breathes.
+    const warmed = new Set();
+    function warm(list) {
+        const url = resolve(list[0].url);
+        if (warmed.has(url.href) || url.origin !== location.origin) return;
+        warmed.add(url.href);
+        fetch(url.href, {credentials: 'same-origin'}).then(response => response.ok ? response.text() : '').then(html => {
+            if (!html) return;
+            // Parsed only to read addresses: a parsed document fetches and runs nothing.
+            const doc = new DOMParser().parseFromString(html, 'text/html');
+            const wanted = doc.querySelectorAll('link[rel="stylesheet"][href], link[rel="preload"][href], script[src], img[src]:not([loading="lazy"])');
+            for (const el of wanted) {
+                const file = new URL(el.getAttribute('href') || el.getAttribute('src'), url);
+                if (file.origin === location.origin) fetch(file.href, {credentials: 'same-origin'}).catch(() => {});
+            }
+        }).catch(() => {});
+    }
+    // Hold off the next chapter until the window is all paper, so it cannot interrupt the opening either.
+    function loadNextSoon(token) {
+        setTimeout(() => { if (token === run && !thrifty() && popup.classList.contains('is-open')) load(current + 1); }, 400);
     }
 
     // A page that is waiting out of sight should not be playing its recordings.
@@ -558,8 +591,13 @@
     }
 
     function open(list, trigger) {
-        prepare(list);
+        prepare(list, false);
         const token = ++run;
+        const holding = !frames[current]?.dataset.loading;
+        if (holding) {
+            warm(list);
+            setTimeout(() => { if (token === run) load(current); }, still.matches ? 0 : FORM_MS);
+        }
         origin = trigger || null;
         lastFocus = trigger || document.activeElement;
         // Hold the reel while the case study is up, and pick it back up on close.
@@ -579,11 +617,10 @@
         else if (!inHistory) { try { history.pushState({casePopup: true}, '', named || location.href); inHistory = true; } catch {} }
         if (frames[current]) wake(frames[current]);
         windowEl.focus({preventScroll: true});
-        setTimeout(() => { if (token === run && !thrifty()) load(current + 1); }, OPEN + 400);  // the next chapter, once the window has settled
-        if (still.matches) { popup.classList.add('is-paper'); return; }
+        if (still.matches) { popup.classList.add('is-paper'); loadNextSoon(token); return; }
         setDither(origin);
         cancelAnimationFrame(dither.raf);
-        dither.raf = 0;
+        dither.raf = 0; dither.last = 0;
         dither.tweens = {};
         dither.form = 0;
         dither.turn = 0;
@@ -657,10 +694,16 @@
     // On a slow or metered connection nothing is fetched on the off-chance: a case study loads when its button is
     // pointed at or touched, and a following chapter when the reader nears the end of the one before.
     const thrifty = () => { const c = navigator.connection; return Boolean(c && (c.saveData || /(^|-)(2g|3g)$/.test(c.effectiveType || ''))); };
+    // Pointing at or touching a button usually comes just before the click, so its files are downloaded at once,
+    // and its page is started only if no click has followed.
+    let intent = 0;
     const eager = event => {
         const link = event.target.closest?.('a[data-case-popup]');
         const list = link && listOf(link);
-        if (list) prepare(list);
+        if (!list) return;
+        warm(list);
+        clearTimeout(intent);
+        intent = setTimeout(() => { if (!popup?.classList.contains('is-open')) prepare(list); }, 600);
     };
     document.addEventListener('pointerover', eager, {passive: true});
     document.addEventListener('touchstart', eager, {passive: true});
@@ -676,12 +719,31 @@
             }), 700));
         }
     }, {threshold: 0.9});
+    // On a phone the button sits in a panel that is closed until asked for, so it is never seen ahead of time.
+    // A reel settling on screen counts instead.
+    const reelSettle = new WeakMap();
+    const reelInView = new IntersectionObserver(entries => {
+        for (const entry of entries) {
+            clearTimeout(reelSettle.get(entry.target));
+            if (!entry.isIntersecting) continue;
+            reelSettle.set(entry.target, setTimeout(() => idle(() => {
+                const link = entry.target.querySelector('a[data-case-popup]');
+                const list = link && listOf(link);
+                if (list && !thrifty() && !popup?.classList.contains('is-open')) prepare(list);
+            }), 600));
+        }
+    }, {threshold: 0.6});
     const seenLinks = new WeakSet();
     let scan = 0;
     const findLinks = () => {
         scan = 0;
         for (const link of document.querySelectorAll('a[data-case-popup]')) {
-            if (!seenLinks.has(link)) { seenLinks.add(link); inView.observe(link); }
+            if (!seenLinks.has(link)) {
+                seenLinks.add(link);
+                inView.observe(link);
+                const reel = link.closest('.video-section');
+                if (reel) reelInView.observe(reel);
+            }
         }
     };
     // Arriving by a link to a case study (…/#growth): go to its reel and open it, once the reels are on the page.
