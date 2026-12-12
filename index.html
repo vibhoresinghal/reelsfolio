@@ -411,9 +411,26 @@
                 transition: opacity 1.4s cubic-bezier(0.4, 0, 0.2, 1) !important;
             }
 
+            /* Where the text sits on the picture itself (the tablet-width layout, landscape reels, fullscreen), a
+               faint trace of it would ghost over the video, so there it goes completely. Beside the video it only
+               dims, as above. */
+            body.desktop-immersive-mode .video-section.active.landscape-mode .content-info-left,
+            body.desktop-immersive-mode.desktop-fullscreen-mode .video-section.active .content-info-left,
+            body.desktop-immersive-mode.desktop-fullscreen-mode .landing-profile-info {
+                opacity: 0 !important;
+            }
+
             body.desktop-immersive-mode,
             body.desktop-immersive-mode * {
                 cursor: none !important;
+            }
+        }
+
+        @media (min-width: 601px) and (max-width: 1024px) {
+            body.desktop-immersive-mode .video-section.active .content-info-left,
+            body.desktop-immersive-mode .video-section.active .content-info-right,
+            body.desktop-immersive-mode .landing-profile-info {
+                opacity: 0 !important;
             }
         }
 
