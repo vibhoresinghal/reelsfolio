@@ -71,6 +71,10 @@
 .case-popup-dither { image-rendering: pixelated; }
 .case-popup-slot { background: #f4f1ea; }
 .case-popup.is-dark .case-popup-slot { background: #141311; }
+/* While the mat lies over the paper, both are cut by the window's edge, and where that edge is softened (the rounded
+   corners, and any side that falls on a half pixel) the paper would show through the mat as a thin bright line. So
+   until the window is all paper, the paper stops a pixel short of the edge, on a curve just inside the mat's. */
+.case-popup:not(.is-paper) .case-popup-slot { clip-path: inset(1px round calc(var(--case-radius, 28px) + 1px)); }
 .case-popup-window:focus { outline: none; }
 
 .case-popup-scroll {
