@@ -713,10 +713,11 @@
             transform: translateX(-50%);
             bottom: clamp(70px, 12vh, 100px);
             top: auto;
-            width: 90vw;
-            max-width: 800px;
+            /* As wide as its text, but never wider than the video it sits on. */
+            width: max-content;
+            max-width: min(800px, calc(min(91vh * 16 / 9, 100vw - 152px) - 48px));
             text-align: center;
-            text-shadow: none;
+            text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
         }
 
         .video-section.landscape-mode .content-desc {
@@ -1111,6 +1112,15 @@
         .video-section.active .content-info-left {
             opacity: 1;
             transform: translateY(-50%) translateX(0);
+        }
+
+        /* A landscape caption is centred on its video, so its entrance keeps the -50% centring. */
+        .video-section.landscape-mode .content-info-left {
+            transform: translateX(-50%) translateY(8px);
+        }
+
+        .video-section.active.landscape-mode .content-info-left {
+            transform: translateX(-50%);
         }
 
         /* Based on design: Description first, then Title */
@@ -2356,6 +2366,10 @@
                 width: var(--desktop-landscape-width);
             }
 
+            body:not(.desktop-fullscreen-mode) .video-section.landscape-mode .content-info-left {
+                max-width: calc(var(--desktop-landscape-width) - 48px);
+            }
+
             body:not(.desktop-fullscreen-mode) .video-nav-arrows.landscape {
                 left: calc(50% + var(--desktop-landscape-width) / 2 + var(--landscape-control-gap));
                 width: var(--landscape-control-width);
@@ -2637,6 +2651,23 @@
                 z-index: 210;
             }
 
+        }
+
+        /* A phone turned sideways: a portrait video is only about 200px wide, so its text goes beside it, in the
+           empty space to its left, bottom-aligned with the video, as on desktop. */
+        @media (max-width: 1024px) and (orientation: landscape) and (max-height: 500px) {
+            :root {
+                --tablet-text-width: min(280px, calc((100vw - var(--tablet-frame-width)) / 2 - 40px));
+                --tablet-text-left: calc(50% - var(--tablet-frame-width) / 2 - 24px - var(--tablet-text-width));
+                --tablet-text-bottom: calc((100% - min(91vh, 95vw * 16 / 9)) / 2);
+            }
+
+            /* A landscape video fills the height, so its caption runs along its bottom, as wide as the video allows. */
+            .video-section.landscape-mode .content-info-left {
+                bottom: calc((100% - min(91vh, (100vw - 152px) * 9 / 16)) / 2 + 16px) !important;
+                width: max-content !important;
+                max-width: calc(min(91vh * 16 / 9, 100vw - 152px) - 48px) !important;
+            }
         }
 
         /* ===== MOBILE: <=600px — edge-to-edge video + bottom navbar ===== */
@@ -3425,7 +3456,19 @@
 
         /* Keep arrow expansion independent of the mobile controls' fade rules. */
         @media (max-width: 600px) {
+            /* Shown and hidden with the other controls (a tap on a playing video), on the same fade. */
             body .video-nav-arrows :is(#navArrowUp, #navArrowDown) {
+                transition:
+                    height 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+                    margin-bottom 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+                    opacity 0.4s cubic-bezier(0.22, 1, 0.36, 1),
+                    visibility 0s linear 0.4s,
+                    transform 0.24s cubic-bezier(0.22, 1.3, 0.36, 1),
+                    box-shadow 0.18s ease !important;
+            }
+
+            /* Only when an arrow grows back in (on reaching a new reel) does its fade wait for the space to open. */
+            body .video-nav-arrows :is(#navArrowUp, #navArrowDown).is-opening {
                 transition:
                     height 0.48s cubic-bezier(0.22, 1, 0.36, 1),
                     margin-bottom 0.48s cubic-bezier(0.22, 1, 0.36, 1),
@@ -4470,19 +4513,18 @@
             const sections = container.querySelectorAll('.landing-section, .video-section');
             const currentIndex = getClosestSectionIndex(container, sections);
 
-            // Hide up arrow on first section (index 0)
-            if (currentIndex === 0) {
-                upArrow.classList.add('hidden');
-            } else {
-                upArrow.classList.remove('hidden');
-            }
+            // No up arrow on the first section, no down arrow on the last.
+            setArrowHidden(upArrow, currentIndex === 0);
+            setArrowHidden(downArrow, currentIndex >= totalSectionsCount - 1);
+        }
 
-            // Hide down arrow on last section
-            if (currentIndex >= totalSectionsCount - 1) {
-                downArrow.classList.add('hidden');
-            } else {
-                downArrow.classList.remove('hidden');
-            }
+        // An arrow that grows back in is marked for a moment, so only that entrance waits for its space to open.
+        function setArrowHidden(arrow, hide) {
+            if (arrow.classList.contains('hidden') === hide) return;
+            arrow.classList.toggle('hidden', hide);
+            clearTimeout(arrow.openingTimer);
+            arrow.classList.toggle('is-opening', !hide);
+            if (!hide) arrow.openingTimer = setTimeout(() => arrow.classList.remove('is-opening'), 600);
         }
 
         // Intersection Observer - for single continuous scroll page
