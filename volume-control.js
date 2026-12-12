@@ -26,7 +26,7 @@
     }
 
     function expanded(open) {
-        open = Boolean(open && expandable.matches);
+        open = Boolean(open && expandable.matches && !control.hasAttribute('data-below'));
         clearTimeout(closeTimer);
         if (!open && document.activeElement === slider) button.focus();
         clearTimeout(closeTimer);
@@ -113,26 +113,49 @@
         }
         // The settled frame is centred in its section. Ignore its scroll/entry
         // transform so the sound control does not bounce between reel entrances.
-        const safeTop = window.innerWidth <= 600 ? 16 : 12;
+        let safeTop = window.innerWidth <= 600 ? 16 : 12;
+        // On a narrow screen the Background button sits in the same top-right corner: start below it.
+        const launcher = document.querySelector('.background-launcher');
+        const launcherBox = launcher?.getBoundingClientRect();
+        const railBox = rail.getBoundingClientRect();
+        const crowded = Boolean(launcherBox?.width && launcherBox.left < railBox.left + 48 && launcherBox.right > railBox.left);
+        if (crowded) safeTop = Math.max(safeTop, Math.round(launcherBox.bottom) + 10);
         const frameTop = Math.max(safeTop, (section.clientHeight - frame.offsetHeight) / 2);
         // The rail is vertically centred with translateY(-50%). Use layout
         // coordinates rather than its animated rectangle: intro transforms
         // must not be baked into the sound control's permanent offset.
         const railTop = rail.offsetTop - rail.offsetHeight / 2;
         const top = Math.min(frameTop, railTop - 48 - 24);
-        const offset = Math.max(safeTop, top) - railTop;
+        let offset = Math.max(safeTop, top) - railTop, shift = 0;
+        // A short screen may leave no room above the rail once the Background button is cleared. Then the
+        // control goes just below the rail's last button or, failing that, beside the Background button.
+        const squeezed = offset > -48 - 10;
+        const below = squeezed && railTop + rail.offsetHeight + 10 + 48 <= window.innerHeight - 8;
+        if (below) offset = rail.offsetHeight + 10;
+        else if (squeezed && crowded) {
+            offset = Math.round(launcherBox.top + launcherBox.height / 2 - 24) - railTop;
+            shift = Math.round(launcherBox.left - 10 - 48 - railBox.left);
+        }
+        control.style.setProperty('--volume-shift', shift + 'px');
+        control.toggleAttribute('data-below', squeezed);
         control.style.setProperty('--volume-offset', offset + 'px');
         // Beside a landscape video the rail sits near the screen's right edge, so a slider opening sideways would
         // run off it. There the control opens downward instead, into the gap above the rail's first button.
         const left = rail.getBoundingClientRect().left;
-        const vertical = left + EXPANDED_WIDTH > window.innerWidth - 12;
+        const vertical = !below && left + EXPANDED_WIDTH > window.innerWidth - 12;
         control.toggleAttribute('data-vertical', vertical);
         if (vertical) {
             const room = -offset - 14;  // from the control's top down to the rail's first button, less a gap
             control.style.setProperty('--volume-length', Math.round(Math.max(MIN_LENGTH, Math.min(MAX_LENGTH, room))) + 'px');
         }
-        control.setAttribute('data-positioned', '');
-        control.toggleAttribute('data-frame-pending', !frame.classList.contains('has-first-frame'));
+        if (!control.hasAttribute('data-positioned')) {
+            // The first placing is not an entrance of its own: the button simply joins the others, which have
+            // their own reveal.
+            control.style.transition = 'none';
+            control.setAttribute('data-positioned', '');
+            void control.offsetWidth;
+            control.style.transition = '';
+        }
     }
 
     function schedule() {

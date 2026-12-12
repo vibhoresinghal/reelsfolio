@@ -28,7 +28,7 @@
     <script defer src="section-colors.js?v=6"></script>
     <script defer src="dither-background.js?v=22"></script>
     <script defer src="animation-visibility.js"></script>
-    <script defer src="volume-control.js?v=3"></script>
+    <script defer src="volume-control.js?v=5"></script>
     <link rel="stylesheet" href="case-popup.css?v=7">
     <script defer src="case-popup.js?v=10"></script>
 
@@ -2430,6 +2430,15 @@
         /* ===== TABLET: 601px–1024px ===== */
         @media (max-width: 1024px) {
 
+            :root {
+                /* The frame is centred and min(91vh * 9 / 16, 95vw) wide: the text keeps the phone layout's
+                   insets from its left and bottom edges. */
+                --tablet-frame-width: min(91vh * 9 / 16, 95vw);
+                --tablet-text-left: calc(50% - var(--tablet-frame-width) / 2 + 16px);
+                --tablet-text-width: calc(var(--tablet-frame-width) - 32px);
+                --tablet-text-bottom: calc((100% - min(91vh, 95vw * 16 / 9)) / 2 + 24px);
+            }
+
             .video-container,
             .landing-section,
             .main-scroll-container,
@@ -2444,16 +2453,17 @@
                 overflow: hidden;
             }
 
-            /* Content overlay: bottom of the video frame area */
+            /* Content overlay: a set distance above the bottom edge of the video (the frame is centred, and as
+               tall as min(91vh, 95vw * 16 / 9)), whatever the screen's height. */
             .content-info-left {
                 position: absolute !important;
-                left: 50% !important;
-                bottom: 12% !important;
+                left: var(--tablet-text-left) !important;
+                bottom: var(--tablet-text-bottom) !important;
                 top: auto !important;
                 right: auto !important;
-                transform: translateX(-50%) !important;
-                width: auto !important;
-                max-width: min(calc(min(calc(91vh * 9 / 16), 95vw) - 32px), 80vw) !important;
+                transform: none !important;
+                width: var(--tablet-text-width) !important;
+                max-width: none !important;
                 z-index: 200 !important;
                 opacity: 0 !important;
                 visibility: hidden !important;
@@ -2461,6 +2471,15 @@
                 pointer-events: auto !important;
                 transition: opacity 0.3s ease !important;
                 text-align: left !important;
+            }
+
+            /* A landscape video's caption floats centred below it, as before: it is not laid over the frame. */
+            .video-section.landscape-mode .content-info-left {
+                left: 50% !important;
+                bottom: 12% !important;
+                transform: translateX(-50%) !important;
+                width: auto !important;
+                max-width: min(calc(min(calc(91vh * 9 / 16), 95vw) - 32px), 80vw) !important;
             }
 
             .video-section.active .content-info-left {
@@ -2518,11 +2537,45 @@
                 padding: 6px 12px !important;
             }
 
-            /* View Resume shrinks its text with the project buttons, but keeps the height of the round
-               buttons beside it. */
+            /* The intro reads like a reel here too: its text sits over the bottom of the video, at the reels'
+               sizes, and its buttons are the size of "View in detail". */
+            .landing-profile-info {
+                left: var(--tablet-text-left);
+                right: auto;
+                top: auto;
+                bottom: var(--tablet-text-bottom);
+                transform: none;
+                width: var(--tablet-text-width);
+                max-width: none;
+                text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+            }
+
+            .landing-bio {
+                font-size: 13px;
+                line-height: 1.4;
+                margin-bottom: 8px;
+            }
+
+            .landing-name {
+                font-size: 20px !important;
+                margin-bottom: 4px;
+            }
+
+            .landing-actions {
+                margin-top: 8px;
+                gap: 6px;
+                --landing-action-height: 32px;
+            }
+
             .landing-resume-action {
                 --resume-font-size: 12px;
-                --resume-padding-x: 14px;
+                --resume-padding-x: 12px;
+                --resume-icon-gap: 6px;
+            }
+
+            .landing-action svg {
+                width: 14px;
+                height: 14px;
             }
 
             /* Hide desktop-only decorative elements */
@@ -3496,7 +3549,7 @@
             transition: none !important;
         }
     </style>
-    <link rel="stylesheet" href="volume-control.css?v=3">
+    <link rel="stylesheet" href="volume-control.css?v=5">
     <link rel="stylesheet" href="dither-background.css?v=14">
 </head>
 

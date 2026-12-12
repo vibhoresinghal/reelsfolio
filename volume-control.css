@@ -3,7 +3,7 @@
 #fixedNavArrows #volumeControl {
     position: absolute;
     top: var(--volume-offset, 0px);
-    left: 0;
+    left: var(--volume-shift, 0px);
     right: auto;
     width: 48px;
     height: 48px;
@@ -17,12 +17,14 @@
     color: #f4efe6;
     cursor: default;
     transform: none;
-    transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease, visibility 0s linear 0.4s !important;
+    /* Shows at once and fades in, like the buttons below it. Not !important, so that on phones the controls'
+       shared show and hide timing applies to it as well. */
+    transition: width 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease, visibility 0s;
 }
-#fixedNavArrows #volumeControl:not([data-positioned]),
-#fixedNavArrows #volumeControl[data-frame-pending] {
-    opacity: 0 !important;
-    visibility: hidden !important;
+/* Hidden only until it has been placed: it then appears with the rest of the controls, not when the video's
+   first frame arrives. */
+#fixedNavArrows #volumeControl:not([data-positioned]) {
+    opacity: 0 !important;   /* transparent, not hidden, so it fades in on placing without waiting out a delay */
     pointer-events: none !important;
 }
 #fixedNavArrows #volumeControl.is-expanded { width: 208px; }
@@ -110,7 +112,7 @@
    its track and thumb. */
 #fixedNavArrows #volumeControl[data-vertical] {
     flex-direction: column;
-    transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease, visibility 0s linear 0.4s !important;
+    transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease, visibility 0s;
 }
 #fixedNavArrows #volumeControl[data-vertical].is-expanded {
     width: 48px;
