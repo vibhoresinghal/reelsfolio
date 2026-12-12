@@ -1805,6 +1805,22 @@
                 transform: translateY(-50%);
                 transition-delay: 500ms;
             }
+
+            /* The play button joins the same entrance: it settles in with the video, in the same easing as the
+               rail, a beat after the frame and before the rail. */
+            body.intro-pending :is(.video-frame, .landing-video-frame) .play-overlay-btn {
+                opacity: 0;
+                transform: translate(-50%, -50%) scale(0.86);
+            }
+
+            body.intro-ready :is(.video-frame, .landing-video-frame) .play-overlay-btn {
+                transform: translate(-50%, -50%);
+                transition:
+                    opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1) 300ms,
+                    transform 0.9s cubic-bezier(0.22, 1, 0.36, 1) 300ms,
+                    background 0.22s ease,
+                    box-shadow 0.22s ease;
+            }
         }
 
         /* Landing Profile Info - Left Side */
@@ -3559,11 +3575,17 @@
         /* Reveal the real video and its play control once a frame is decoded. */
         .video-frame:not(.has-first-frame) video,
         .landing-video-frame:not(.has-first-frame) video,
-        .video-frame:not(.has-first-frame) .play-overlay-btn,
-        .landing-video-frame:not(.has-first-frame) .play-overlay-btn,
         .video-frame:not(.has-first-frame) .video-seekbar,
         .landing-video-frame:not(.has-first-frame) .video-seekbar {
             visibility: hidden !important;
+            pointer-events: none !important;
+        }
+
+        /* The play button fades in when the frame arrives, instead of switching on. */
+        .video-frame:not(.has-first-frame) .play-overlay-btn,
+        .landing-video-frame:not(.has-first-frame) .play-overlay-btn {
+            opacity: 0 !important;
+            visibility: hidden;
             pointer-events: none !important;
         }
 
