@@ -1995,7 +1995,7 @@
         }
 
         .landing-resume-action {
-            --landing-glow: 118 196 148;
+            --landing-glow: 232 186 130;
             --landing-light-x: 35%;
             --landing-light-y: 12%;
             flex: 0 0 auto;
@@ -2006,11 +2006,12 @@
             letter-spacing: var(--resume-letter-spacing);
             white-space: nowrap;
             border-radius: 999px;
+            border: 1px solid rgba(0, 0, 0, 0.28);
             background:
                 linear-gradient(
                     180deg,
-                    color-mix(in srgb, var(--active-bg-color) 36%, #3a322c) 0%,
-                    color-mix(in srgb, var(--active-bg-color) 70%, #100c0a) 100%
+                    color-mix(in srgb, var(--active-bg-color) 88%, #fff) 0%,
+                    color-mix(in srgb, var(--active-bg-color) 90%, #000) 100%
                 );
             color: rgba(255, 255, 255, 0.86);
             box-shadow:
@@ -2022,8 +2023,8 @@
 
         .landing-resume-action::before {
             background:
-                radial-gradient(ellipse at 35% 0%, rgba(150, 220, 170, 0.16), transparent 58%),
-                linear-gradient(110deg, rgba(180, 230, 190, 0.05), transparent 42%);
+                radial-gradient(ellipse at 35% 0%, color-mix(in srgb, color-mix(in srgb, var(--active-bg-color) 35%, #fff) 16%, transparent), transparent 58%),
+                linear-gradient(110deg, rgba(255, 255, 255, 0.035), transparent 42%);
         }
 
         .landing-resume-action:hover {
@@ -2393,8 +2394,36 @@
                 line-height: 1.45;
             }
 
-            body:not(.desktop-fullscreen-mode):has(.video-section.active:not(.landscape-mode)) .video-nav-arrows:not(.landscape) {
+            body:not(.desktop-fullscreen-mode):has(.video-section.active:not(.landscape-mode)) .video-nav-arrows:not(.landscape),
+            body:not(.desktop-fullscreen-mode):has(.landing-section.active) .video-nav-arrows:not(.landscape) {
                 left: calc(50% + var(--desktop-reel-width) / 2 + 24px);
+            }
+
+            /* The intro sits on the same stage as the reels: same video size, same text column, same title. */
+            body:not(.desktop-fullscreen-mode) .landing-video-frame {
+                width: var(--desktop-reel-width);
+            }
+
+            .landing-profile-info {
+                left: auto;
+                right: calc(50% + var(--desktop-reel-width) / 2 + var(--reel-side-gap));
+                width: var(--reel-side-width);
+            }
+
+            .landing-bio {
+                color: rgba(255, 255, 255, 0.8);
+                font-size: clamp(12px, 1.2vw, 14px);
+            }
+
+            .landing-name {
+                font-size: min(var(--project-title-font-size), clamp(30px, 3.1vw, 48px));
+                overflow-wrap: break-word;
+                margin-bottom: 0;
+            }
+
+            .landing-actions {
+                margin-top: clamp(16px, 3vh, 24px);
+                --landing-action-height: 50px;
             }
         }
 
