@@ -37,7 +37,7 @@ test('both the desktop button and the phone panel link carry what the popup need
 });
 
 test('opening the popup is not counted as a click away from the site', () => {
-    const start = page.indexOf("const link = event.target.closest('.landing-action, .content-link');");
+    const start = page.indexOf("const link = event.target.closest('.landing-action, .content-link");
     const handler = page.slice(start, page.indexOf("trackEvent('outbound_click'", start));
     assert.match(handler, /hasAttribute\('data-case-popup'\)[^\n]*return;/);
 });
