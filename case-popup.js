@@ -688,8 +688,10 @@
         if (list) open(list, link);
     });
 
-    // Getting ready early. A button that has been on screen for a moment has its case study set up in the
-    // background; pointing at it or touching it does the same at once.
+    // Getting ready early, in two steps. A button that has been on screen for a moment only has its case study's
+    // files downloaded into the browser's cache: network work, nothing that competes with the reels. Building the
+    // hidden page itself (parsing it and running its scripts, on the same thread as the reels) waits for a sign
+    // of intent: pointing at, touching or tabbing to the button.
     const idle = window.requestIdleCallback || (callback => setTimeout(callback, 200));
     // On a slow or metered connection nothing is fetched on the off-chance: a case study loads when its button is
     // pointed at or touched, and a following chapter when the reader nears the end of the one before.
@@ -715,7 +717,7 @@
             if (!entry.isIntersecting) continue;
             dwell.set(entry.target, setTimeout(() => idle(() => {
                 const list = listOf(entry.target);
-                if (list && !thrifty() && !popup?.classList.contains('is-open')) prepare(list);
+                if (list && !thrifty()) warm(list);
             }), 700));
         }
     }, {threshold: 0.9});
@@ -729,7 +731,7 @@
             reelSettle.set(entry.target, setTimeout(() => idle(() => {
                 const link = entry.target.querySelector('a[data-case-popup]');
                 const list = link && listOf(link);
-                if (list && !thrifty() && !popup?.classList.contains('is-open')) prepare(list);
+                if (list && !thrifty()) warm(list);
             }), 600));
         }
     }, {threshold: 0.6});
