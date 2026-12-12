@@ -2359,12 +2359,20 @@
            The gutter also leaves room for the 48px playback-control rail. */
         @media (min-width: 1025px) {
             :root {
-                --reel-side-width: clamp(220px, 22vw, 380px);
-                --reel-side-gap: clamp(100px, 6vw, 240px);
-                --reel-comment-gap: calc(var(--reel-side-gap) + clamp(24px, 2vw, 64px));
+                /* The video comes first: it takes its full height (91vh) whenever the window allows, and the text
+                   columns beside it give up width for it, down to 170px. Only then does the video narrow.
+                   The gaps also tighten on narrower windows, without dropping below what the control rail needs. */
                 --reel-edge-space: clamp(24px, 3vw, 80px);
+                --reel-ideal-width: calc(91vh * 9 / 16);
+                --reel-side-gap: min(max(56px, calc(12vw - 72px)), max(100px, 6vw), 240px);
+                --reel-comment-gap: calc(max(var(--reel-side-gap), 64px) + clamp(24px, 2vw, 64px));
+                --reel-side-width: clamp(
+                    170px,
+                    calc((100vw - 2 * var(--reel-edge-space) - 2 * var(--reel-comment-gap) - var(--reel-ideal-width)) / 2),
+                    min(22vw, 380px)
+                );
                 --desktop-reel-width: min(
-                    calc(91vh * 9 / 16),
+                    var(--reel-ideal-width),
                     calc(100vw - 2 * var(--reel-edge-space) - 2 * var(--reel-side-width) - 2 * var(--reel-comment-gap))
                 );
                 --landscape-edge-space: clamp(28px, 2.5vw, 48px);
@@ -2454,6 +2462,40 @@
             .landing-actions {
                 margin-top: clamp(16px, 3vh, 24px);
                 --landing-action-height: 50px;
+            }
+        }
+
+        /* A narrow desktop window leaves the text columns little width once the video has taken its height, so
+           their buttons step down a size, and on the intro the round ones move under View Resume if they must. */
+        @media (min-width: 1025px) and (max-width: 1279px) {
+            .landing-actions {
+                flex-wrap: wrap;
+                row-gap: 8px;
+                --landing-action-height: 40px;
+            }
+
+            .landing-resume-action {
+                --resume-font-size: 13px;
+                --resume-padding-x: 16px;
+                --resume-icon-gap: 8px;
+            }
+
+            .landing-action svg,
+            .landing-resume-action svg {
+                width: 16px;
+                height: 16px;
+            }
+
+            /* The reels' project button steps down with it, and stays on one line. */
+            .video-section .content-link {
+                font-size: 13px;
+                padding: 11px 16px;
+                white-space: nowrap;
+            }
+
+            .video-section .content-link svg {
+                width: 16px;
+                height: 16px;
             }
         }
 
