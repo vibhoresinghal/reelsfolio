@@ -112,7 +112,10 @@
     if (!scope.document) return;
 
     const root = document.documentElement;
-    const localControls = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(scope.location?.hostname);
+    // The Background panel is a local design tool. It is switched off for now, even locally; set this to true
+    // to bring the button back (on localhost only) along with the settings it saved.
+    const SHOW_LOCAL_CONTROLS = false;
+    const localControls = SHOW_LOCAL_CONTROLS && ['localhost', '127.0.0.1', '[::1]', '::1'].includes(scope.location?.hostname);
     const layer = document.getElementById('bgLayer');
     if (!layer || document.getElementById('backgroundController')) return;
     const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');

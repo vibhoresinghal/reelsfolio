@@ -52,6 +52,81 @@ body:has(.video-section.active.landscape-mode) .contact-capsule {
     top: max(16px, calc((100vh - var(--desktop-landscape-width) * 9 / 16) / 2));
 }
 
+/* Pinned to the cutting mat: the circle's centre sits on the grid crossing nearest the spot above, so it reads as
+   placed on the mat rather than floating over it. The grid's lines run every 28px from 24px in (see
+   background-runtime.js); the centre stays at least one cell in from the grid's edge. A browser without round()
+   keeps the unsnapped spot above and shows no marks. */
+@supports (left: round(1px, 1px)) {
+    .contact-capsule,
+    .contact-capsule-mark {
+        --mark-x: max(52px, calc(24px + round(nearest, max(24px, calc(50vw - var(--desktop-reel-width) / 2 - var(--reel-side-gap) - var(--reel-side-width))), 28px)));
+        --mark-y: max(52px, calc(24px + round(nearest, max(24px, calc((100vh - var(--desktop-reel-width) * 16 / 9) / 2)), 28px)));
+    }
+    body:has(.video-section.active.landscape-mode) :is(.contact-capsule, .contact-capsule-mark) {
+        --mark-x: max(52px, calc(24px + round(nearest, max(16px, calc(50vw - var(--desktop-landscape-width) / 2 - var(--landscape-control-gap) - var(--landscape-control-width))), 28px)));
+        --mark-y: max(52px, calc(24px + round(nearest, max(16px, calc((100vh - var(--desktop-landscape-width) * 9 / 16) / 2)), 28px)));
+    }
+    .contact-capsule,
+    body:has(.video-section.active.landscape-mode) .contact-capsule {
+        left: calc(var(--mark-x) - 24px);
+        top: calc(var(--mark-y) - 24px);
+    }
+}
+
+/* Short registration ticks continuing the grid's own lines out from the circle, clear of it, in the grid's colour. */
+.contact-capsule-mark {
+    position: fixed;
+    left: var(--mark-x);
+    top: var(--mark-y);
+    z-index: 949;
+    width: 0;
+    height: 0;
+    pointer-events: none;
+    opacity: 1;
+    transition:
+        opacity 0.5s ease 0.35s,
+        left 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+        top 0.6s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0s linear 0s;
+}
+
+@supports not (left: round(1px, 1px)) {
+    .contact-capsule-mark { display: none; }
+}
+
+.contact-capsule-mark::before,
+.contact-capsule-mark::after {
+    content: '';
+    position: absolute;
+    /* Each tick starts 32px from the centre, clear of the 24px well, and runs outward. */
+    --tick-ends: linear-gradient(var(--tick-dir), var(--tick-color) 0 var(--tick-length),
+        transparent var(--tick-length) calc(100% - var(--tick-length)), var(--tick-color) calc(100% - var(--tick-length)));
+}
+
+/* Left and right: the longer, stronger pair. */
+.contact-capsule-mark::before {
+    --tick-dir: to right;
+    --tick-length: 12px;
+    --tick-color: color-mix(in srgb, var(--mat-line-color, #f2dbcf) 26%, transparent);
+    left: -44px;
+    top: -0.5px;
+    width: 88px;
+    height: 1px;
+    background: var(--tick-ends);
+}
+
+/* Top and bottom: shorter and fainter, so the mark reads as sitting on a line rather than a crosshair. */
+.contact-capsule-mark::after {
+    --tick-dir: to bottom;
+    --tick-length: 7px;
+    --tick-color: color-mix(in srgb, var(--mat-line-color, #f2dbcf) 15%, transparent);
+    top: -39px;
+    left: -0.5px;
+    width: 1px;
+    height: 78px;
+    background: var(--tick-ends);
+}
+
 /* The initials and name together are a way home: they take you back to the intro. */
 .contact-capsule-home {
     display: flex;
@@ -81,13 +156,12 @@ body:has(.video-section.active.landscape-mode) .contact-capsule {
     place-items: center;
     padding-top: 1px;
     box-sizing: border-box;
-    background:
-        radial-gradient(circle at 35% 25%, rgba(255, 252, 244, 0.5), transparent 60%),
-        rgba(239, 232, 218, 0.72);
+    /* Pressed into the well rather than raised out of it: no shine, no drop shadow. */
+    background: rgba(239, 232, 218, 0.16);
     box-shadow:
-        inset 0 -2px 3px rgba(0, 0, 0, 0.12),
-        0 1px 2px rgba(0, 0, 0, 0.35);
-    color: #1d211c;
+        inset 0 2px 4px rgba(0, 0, 0, 0.45),
+        inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+    color: rgba(244, 239, 230, 0.85);
     font: 400 13px/1 "Momo Trust Display", Inter, system-ui, sans-serif;
     letter-spacing: 0.02em;
     transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -104,6 +178,11 @@ body:has(.video-section.active.landscape-mode) .contact-capsule {
     padding: 0 10px 0 4px;
     color: rgba(244, 239, 230, 0.92);
     font: 500 13px/1 Inter, system-ui, sans-serif;
+}
+
+/* The surname a step quieter than the first name. */
+.contact-capsule-name span {
+    color: rgba(244, 239, 230, 0.5);
 }
 
 .contact-capsule-links {
@@ -259,7 +338,12 @@ body:has(.video-section.active.landscape-mode) .contact-capsule {
 body:has(.landing-section.active) .contact-capsule,
 body.initial-media-pending .contact-capsule,
 body.case-popup-open .contact-capsule,
-body.desktop-fullscreen-mode .contact-capsule {
+body.desktop-fullscreen-mode .contact-capsule,
+.contact-capsule.near-intro + .contact-capsule-mark,
+body:has(.landing-section.active) .contact-capsule-mark,
+body.initial-media-pending .contact-capsule-mark,
+body.case-popup-open .contact-capsule-mark,
+body.desktop-fullscreen-mode .contact-capsule-mark {
     opacity: 0;
     visibility: hidden;
     pointer-events: none;
@@ -272,19 +356,22 @@ body.desktop-fullscreen-mode .contact-capsule {
         visibility 0s linear 0.3s;
 }
 
-body.desktop-immersive-mode .contact-capsule {
+body.desktop-immersive-mode .contact-capsule,
+body.desktop-immersive-mode .contact-capsule-mark {
     opacity: 0.12;
     transition: opacity 1.4s cubic-bezier(0.4, 0, 0.2, 1);
 }
 
 @media (max-width: 1024px) {
-    .contact-capsule { display: none; }
+    .contact-capsule,
+    .contact-capsule-mark { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
     .contact-capsule,
     .contact-capsule-links,
     .contact-capsule-avatar,
+    .contact-capsule-mark,
     .contact-capsule a { transition: none !important; }
     .contact-capsule-avatar,
     .contact-capsule { transform: none !important; }
