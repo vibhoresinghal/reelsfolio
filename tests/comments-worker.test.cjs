@@ -144,3 +144,18 @@ test('the comment list says when it was read, so a browser can tell a hidden com
     assert.equal(all.exposed, 'X-Comments-At');
     assert.ok(all.at >= posted.body.comment.time, 'a list read after the post is stamped no earlier than the post');
 });
+
+test("Vibhore's own comments come marked as the author's, and visitors cannot sign with his name", async () => {
+    const w = worker();
+    await post(w, {text: 'From a visitor'});
+    await w.call('GET', '/comments/all');   // set up the table
+    w.database.db.prepare(`INSERT INTO comments (video_id, text, name, visitor_id, avatar_seed, ip_hash, created_at, status)
+        VALUES ('t1v1', 'One shared design language.', 'Vibhore', '', 'author', 'author', 1, 'visible')`).run();
+    await new Promise(resolve => setTimeout(resolve, 5100));   // past the five-second memo
+    const list = (await w.call('GET', '/comments/all')).body.t1v1;
+    const mine = list.find(c => c.text === 'One shared design language.');
+    assert.equal(mine.author, true);
+    assert.equal(list.find(c => c.text === 'From a visitor').author, undefined);
+    const taken = await post(w, {text: 'Hello', name: 'vibhore s'}, '5.6.7.8');
+    assert.equal(taken.status, 400);
+});

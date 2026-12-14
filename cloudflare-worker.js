@@ -200,7 +200,7 @@ async function sha256(text) {
 
 function publicComment(row) {
     return { id: row.id, videoId: row.video_id, text: row.text, name: row.name || '', time: row.created_at,
-        seed: row.avatar_seed || String(row.id) };
+        seed: row.avatar_seed || String(row.id), ...(row.author ? { author: true } : {}) };
 }
 
 async function loadComments(env) {
@@ -209,7 +209,7 @@ async function loadComments(env) {
     const now = Date.now();
     if (commentsMemo.value && now - commentsMemo.at < 5000) return commentsMemo.value;
     const result = await env.ANALYTICS.prepare(`
-        SELECT id, video_id, text, name, avatar_seed, created_at FROM comments
+        SELECT id, video_id, text, name, avatar_seed, created_at, (ip_hash = 'author') AS author FROM comments
         WHERE status = 'visible' ORDER BY created_at ASC, id ASC LIMIT 5000
     `).all();
     const byVideo = {};
@@ -240,6 +240,9 @@ async function handleCommentPost(request, env, headers) {
     if (COMMENT_LINK_RE.test(text) || COMMENT_LINK_RE.test(name)) {
         return json({ error: 'links', message: 'Links are not allowed here.' }, 400, headers);
     }
+    // Vibhore's own comments are added straight to the table, marked by an ip_hash of 'author' (a real one is 32 hex
+    // characters, so a visitor's never matches). His name stays his: a visitor cannot sign with it.
+    if (/vibhore/i.test(name)) return json({ error: 'name', message: 'Pick another name.' }, 400, headers);
 
     await ensureCommentsTable(env);
     const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'unknown';

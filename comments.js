@@ -101,20 +101,31 @@
         }).catch(() => {});
     } catch (_) { /* no Web Crypto: the placeholder seed stands */ }
 
-    function visitorPill(comment, fresh) {
-        const pill = document.createElement('div');
-        pill.className = 'comment-pill vc-visitor' + (fresh ? ' vc-new' : '');
-        if (comment.id) pill.dataset.commentId = comment.id;
-        const icon = document.createElement('div');
-        icon.className = 'comment-icon';
-        icon.innerHTML = avatar(seedFor(comment));
-        const body = document.createElement('div');
-        body.className = 'vc-visitor-body';
+    // Vibhore's own comments carry his VS mark (as in the contact capsule) and say "Author" in place of a time.
+    function avatarInto(icon, comment) {
+        if (comment.author) { icon.classList.add('vc-author-mark'); icon.textContent = 'VS'; }
+        else icon.innerHTML = avatar(seedFor(comment));
+    }
+    function metaFor(comment) {
         const meta = document.createElement('span');
         meta.className = 'vc-visitor-meta';
+        if (comment.author) { meta.textContent = `${comment.name || 'Vibhore'} · Author`; return meta; }
         meta.dataset.name = comment.name || 'Visitor';
         meta.dataset.time = comment.time;
         meta.textContent = `${meta.dataset.name} · ${ago(comment.time)}`;
+        return meta;
+    }
+
+    function visitorPill(comment, fresh) {
+        const pill = document.createElement('div');
+        pill.className = 'comment-pill vc-visitor' + (comment.author ? ' vc-author' : '') + (fresh ? ' vc-new' : '');
+        if (comment.id) pill.dataset.commentId = comment.id;
+        const icon = document.createElement('div');
+        icon.className = 'comment-icon';
+        avatarInto(icon, comment);
+        const body = document.createElement('div');
+        body.className = 'vc-visitor-body';
+        const meta = metaFor(comment);
         const text = document.createElement('span');
         text.textContent = comment.text;
         body.append(meta, text);
@@ -194,13 +205,15 @@
     }
 
     const threads = new Map();   // video id → { list, sync, shown: Set of comment ids }
-    let fetched = null, fetchedAt = 0;
+    let fetched = null, fetchedAt = 0, loading = null;
     // This browser's own recent comments fill the gap until the fetched list catches up with them. Once the list was
     // read after a comment was posted, the list decides: a comment it leaves out has been hidden, and stays out.
     const pending = () => mine().filter(c => !(fetchedAt && c.time <= fetchedAt));
     const commentsFor = id => {
         const seen = new Set(), all = [...((fetched && fetched[id]) || []), ...pending().filter(c => c.videoId === id)];
-        return all.filter(c => !seen.has(c.id) && seen.add(c.id)).sort((a, b) => a.time - b.time);
+        // The author's comments open the thread, in the order he wrote them; visitors' follow, oldest first.
+        return all.filter(c => !seen.has(c.id) && seen.add(c.id))
+            .sort((a, b) => (Boolean(b.author) - Boolean(a.author)) || a.time - b.time);
     };
 
     // Pills enter one after another, rising into place: the whole column each time its reel comes on screen, and
@@ -218,7 +231,25 @@
         pills.forEach(pill => pill.classList.add('vc-enter'));
     }
     // The column itself fades in 0.4s after its reel becomes active; the pills follow just behind that.
-    const enterColumn = column => enter([...column.querySelectorAll('.comment-pill')], 0.35);
+    // Until the comments have come in, a column that comes on screen holds all its pills back (the notes too), so
+    // notes and comments then enter as one list instead of the comments trailing in after the notes.
+    const WAIT_MAX = 2500;
+    function enterColumn(column) {
+        if (fetched || calm.matches) return enter([...column.querySelectorAll('.comment-pill')], 0.35);
+        column.classList.add('vc-waiting');
+        const started = performance.now();
+        startLoad();
+        const go = () => {
+            if (!column.classList.contains('vc-waiting')) return;
+            const pills = [...column.querySelectorAll('.comment-pill')];
+            pills.forEach(pill => pill.classList.remove('vc-enter'));
+            column.classList.remove('vc-waiting');
+            // Still within the column's own fade-in: keep its pace; later, start at once.
+            enter(pills, Math.max(0, 0.35 - (performance.now() - started) / 1000));
+        };
+        loading.then(() => requestAnimationFrame(go));
+        setTimeout(go, WAIT_MAX);
+    }
 
     function fill(id) {
         const thread = threads.get(id);
@@ -231,7 +262,8 @@
             thread.list.appendChild(pill);
             added.push(pill);
         });
-        if (added.length && thread.list.closest('.video-section')?.classList.contains('active')) enter(added, 0);
+        const column = thread.list.closest('.content-info-right');
+        if (added.length && !column?.classList.contains('vc-waiting') && thread.list.closest('.video-section')?.classList.contains('active')) enter(added, 0);
         thread.sync();
         setTimeout(thread.sync, 400);
     }
@@ -390,18 +422,14 @@
     // pinned to the sheet's foot would cover the highlights: the sheet runs below the screen until dragged up.)
     function sheetRow(comment) {
         const row = document.createElement('div');
-        row.className = 'info-panel-comment vc-sheet-comment';
+        row.className = 'info-panel-comment vc-sheet-comment' + (comment.author ? ' vc-author' : '');
         const icon = document.createElement('div');
         icon.className = 'info-panel-comment-icon vc-sheet-avatar';
         icon.setAttribute('aria-hidden', 'true');
-        icon.innerHTML = avatar(seedFor(comment));
+        avatarInto(icon, comment);
         const body = document.createElement('div');
         body.className = 'info-panel-comment-text';
-        const meta = document.createElement('span');
-        meta.className = 'vc-visitor-meta';
-        meta.dataset.name = comment.name || 'Visitor';
-        meta.dataset.time = comment.time;
-        meta.textContent = `${meta.dataset.name} · ${ago(comment.time)}`;
+        const meta = metaFor(comment);
         const text = document.createElement('span');
         text.className = 'vc-sheet-text';
         text.textContent = comment.text;
@@ -442,6 +470,7 @@
     new MutationObserver(attachAll).observe(document.body, { childList: true, subtree: true });
 
     // One request for every reel's comments, once the page has loaded, so it never competes with the intro video.
+    function startLoad() { return loading || (loading = load()); }
     const load = () => fetch(`${WORKER}/comments/all`)
         .then(r => {
             if (!r.ok) return {};
@@ -450,8 +479,9 @@
         })
         .catch(() => ({}))
         .then(all => { fetched = all && typeof all === 'object' ? all : {}; threads.forEach((_, id) => fill(id)); renderSheet(); });
-    if (document.readyState === 'complete') setTimeout(load, 1500);
-    else window.addEventListener('load', () => setTimeout(load, 1500), { once: true });
+    // A visitor who reaches a reel sooner asks for them then (enterColumn), so they are ready with its notes.
+    if (document.readyState === 'complete') setTimeout(startLoad, 1500);
+    else window.addEventListener('load', () => setTimeout(startLoad, 1500), { once: true });
 
     // Keep the "time ago" labels fresh.
     setInterval(() => {

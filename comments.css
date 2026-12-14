@@ -29,9 +29,18 @@
     background: rgba(255, 255, 255, 0.1); }
 .vc-visitor-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
 .vc-visitor-meta { font-size: 11px; line-height: 1.2; color: rgba(255, 255, 255, 0.42); }
+/* The author's mark: his initials on a cream disc pressed into the pill, as in the contact capsule. */
+.vc-author .comment-icon.vc-author-mark, .info-panel-comment-icon.vc-sheet-avatar.vc-author-mark {
+    display: grid; place-items: center; padding: 1px 0 0; box-sizing: border-box;
+    background: rgba(239, 232, 218, 0.16);
+    box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.45), inset 0 -1px 0 rgba(255, 255, 255, 0.08);
+    color: rgba(244, 239, 230, 0.88); font: 400 11px/1 "Momo Trust Display", Inter, system-ui, sans-serif; letter-spacing: 0.02em; }
+.vc-author .vc-visitor-meta { color: rgba(244, 239, 230, 0.6); }
 .comment-pill.vc-new { animation: vc-arrive 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both, subtleFloat 6s ease-in-out 0.5s infinite; }
 @keyframes vc-arrive { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
 /* Entering with its reel, or arriving while the reel shows: each pill a step after the one above, then it floats. */
+/* Waiting for the comments: nothing in the column shows yet, so notes and comments arrive together. */
+.content-info-right.vc-waiting .comment-pill { opacity: 0 !important; animation: none; }
 .comment-pill.vc-enter { animation: vc-arrive 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) var(--vc-delay, 0s) both,
     subtleFloat 6s ease-in-out calc(var(--vc-delay, 0s) + 0.55s) infinite; }
 
