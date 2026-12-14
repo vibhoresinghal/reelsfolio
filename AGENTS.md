@@ -69,6 +69,8 @@ Keep these when changing the page:
   links and repeats, allows three a minute and twenty a day per address (kept only as a salted hash; set the
   `COMMENT_SALT` secret to change the salt), and quietly drops posts that fill the hidden `website` field.
 - The dashboard's Comments tab lists them all and can hide or show one (`/analytics/comments`, token needed).
+- A visitor who signed a visible comment goes by that name in the dashboard (their latest), instead of
+  "Visitor 12", and can be searched by it. Comments carry the same analytics visitor id as the visits.
 - To try it against a worker running on this machine, set localStorage `reelfolio.worker` to its address on
   the local page; the comments script and the dashboard both use it there, and nowhere else.
 

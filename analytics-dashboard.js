@@ -167,7 +167,9 @@ function channelIcon(label) {
 
 const canonicalClip = id => id === 'landing-video' ? 'landing' : id;
 const projectCategory = id => id === 'landing' ? 'Introduction' : id.startsWith('t1') ? 'Zeta' : id.startsWith('t2') ? 'Personal projects' : id.startsWith('t3') ? 'Life' : id.startsWith('t4') ? 'Films' : 'Portfolio';
-const guestName = group => group.latest.guest_number ? 'Visitor ' + group.latest.guest_number : 'Visitor';
+// A visitor who signed a comment goes by that name (their latest, from any of their visits); others by number.
+const commenterName = group => (group.visits || [group.latest]).map(s => s.guest_name).find(Boolean);
+const guestName = group => commenterName(group) || (group.latest.guest_number ? 'Visitor ' + group.latest.guest_number : 'Visitor');
 const returningGuest = group => group.visits.some(s => Number(s.visit_number) > 1 && !s.is_tab);
 
 function watchLabel(value) {

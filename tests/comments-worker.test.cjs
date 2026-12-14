@@ -114,3 +114,24 @@ test('the dashboard lists every comment and can hide and restore one, behind the
     assert.equal((await w.call('GET', '/comments/all')).body.t1v1.length, 2);
     assert.equal((await w.call('POST', '/analytics/comments/999', {status: 'hidden'}, auth)).status, 404);
 });
+
+test('the dashboard calls a commenter by the name they last signed with, and others by number', async () => {
+    const w = worker();
+    const auth = {Authorization: 'Bearer secret'};
+    await w.call('GET', '/analytics/comments', undefined, auth);   // sets up the analytics tables
+    const now = Date.now();
+    const visit = w.database.db.prepare('INSERT INTO sessions (id, started_at, visitor_id) VALUES (?, ?, ?)');
+    visit.run('session-aaaaaa', now - 5000, 'visitor-123456');
+    visit.run('session-bbbbbb', now - 4000, 'visitor-999999');
+    await post(w, {text: 'First', name: 'Riya'});
+    await post(w, {text: 'Second', name: 'Riya K'}, '5.6.7.8');
+    await post(w, {text: 'Hidden one', name: 'Rude'}, '9.9.9.9');
+    const hidden = w.database.db.prepare("SELECT id FROM comments WHERE name = 'Rude'").get();
+    await w.call('POST', `/analytics/comments/${hidden.id}`, {status: 'hidden'}, auth);
+    const {body} = await w.call('GET', '/analytics/sessions?range=7d', undefined, auth);
+    const byVisitor = Object.fromEntries(body.sessions.map(s => [s.visitor_id, s.guest_name]));
+    assert.equal(byVisitor['visitor-123456'], 'Riya K', 'the latest name, not one from a hidden comment');
+    assert.equal(byVisitor['visitor-999999'], null);
+    const detail = await w.call('GET', '/analytics/visitors/visitor-123456?range=7d', undefined, auth);
+    assert.equal(detail.body.visitor.name, 'Riya K');
+});

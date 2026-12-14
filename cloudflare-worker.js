@@ -1017,10 +1017,12 @@ async function handleVisitorDetail(visitorId, url, env, headers) {
     }));
 
     if (!list.length) return json({ error: 'Not found' }, 404, headers);
+    const names = await commentNames(env.ANALYTICS, [visitorId]);
 
     return json({
         visitor: {
             id: visitorId,
+            name: names.get(visitorId) || null,
             device: list[0].device,
             os: list[0].os,
             browser: list[0].browser,
@@ -1140,6 +1142,28 @@ async function attachPaths(db, sessions) {
     }));
 }
 
+// The name a visitor last signed a visible comment with, by analytics visitor id. Comments carry the same id the
+// visits do, so the dashboard can call a commenter by the name they gave instead of "Visitor 12".
+async function commentNames(db, vids) {
+    const names = new Map();
+    const ids = vids.filter(Boolean);
+    if (!ids.length) return names;
+    try {
+        const rows = await db.prepare(`
+            SELECT visitor_id, name FROM (
+                SELECT visitor_id, name,
+                    ROW_NUMBER() OVER (PARTITION BY visitor_id ORDER BY created_at DESC, id DESC) AS rank
+                FROM comments
+                WHERE visitor_id IN (${ids.map(() => '?').join(',')}) AND name IS NOT NULL AND name != '' AND status = 'visible'
+            ) WHERE rank = 1
+        `).bind(...ids).all();
+        for (const row of rows.results || []) names.set(row.visitor_id, row.name);
+    } catch (_) {
+        // No comments table yet: nobody has commented.
+    }
+    return names;
+}
+
 function visitorKeyOf(row) {
     return row.visitor_id || row.id;
 }
@@ -1174,6 +1198,7 @@ async function decorateGuests(db, sessions, excludeLocal = false) {
         ORDER BY started_at ASC
     `).bind(...vids).all();
 
+    const names = await commentNames(db, vids);
     const byVid = new Map();
     for (const row of family.results || []) {
         if (!byVid.has(row.vid)) byVid.set(row.vid, []);
@@ -1187,6 +1212,7 @@ async function decorateGuests(db, sessions, excludeLocal = false) {
         return {
             ...session,
             guest_number: guestByVid.get(vid) || null,
+            guest_name: names.get(vid) || null,
             visit_number: visitNumber,
             visit_count: kin.length,
             is_tab: kin.some((other) => other.id !== session.id && rangesOverlap(session, other)),
