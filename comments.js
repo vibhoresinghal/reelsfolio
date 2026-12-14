@@ -28,7 +28,6 @@
     const remember = comment => { try { localStorage.setItem(MINE_KEY, JSON.stringify([...mine(), comment].slice(-20))); } catch (_) { /* optional */ } };
 
     const sendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
-    const plus = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 
     function ago(time) {
         const s = Math.max(0, (Date.now() - time) / 1000);
@@ -89,6 +88,18 @@
         return `<svg viewBox="0 0 32 32" aria-hidden="true" style="width:100%;height:100%;display:block;border-radius:50%"><rect width="32" height="32" fill="#1b1d22"/>${ditherShape(names[h % names.length], A, B, Math.cos(ga), Math.sin(ga))}</svg>`;
     }
     const seedFor = comment => comment.name ? comment.name.trim().toLowerCase() : `v-${comment.seed || comment.id}`;
+
+    // The visitor's own avatar seed, worked out as the worker does (the start of a SHA-256 of their visitor id), so
+    // the composer can show the very shape their comments will carry.
+    let mySeed = 'me';
+    const composerAvatars = new Set();
+    const paintMine = () => composerAvatars.forEach(paint => { if (paint() === false) composerAvatars.delete(paint); });
+    try {
+        crypto.subtle.digest('SHA-256', new TextEncoder().encode(visitorId())).then(buffer => {
+            mySeed = [...new Uint8Array(buffer)].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
+            paintMine();
+        }).catch(() => {});
+    } catch (_) { /* no Web Crypto: the placeholder seed stands */ }
 
     function visitorPill(comment, fresh) {
         const pill = document.createElement('div');
@@ -220,7 +231,7 @@
     function makeComposer(id, show, reveal = () => {}) {
         const composer = document.createElement('div');
         composer.className = 'comment-pill vc-composer';
-        composer.innerHTML = `<div class="comment-icon">${plus}</div>
+        composer.innerHTML = `<div class="comment-icon vc-me" aria-hidden="true"></div>
             <div class="vc-composer-body">
                 <textarea rows="1" maxlength="${MAX}" placeholder="Add a comment" aria-label="Add a comment"></textarea>
                 <div class="vc-composer-extra">
@@ -236,6 +247,17 @@
         const button = composer.querySelector('button');
         const count = composer.querySelector('.vc-composer-count');
         try { nameField.value = localStorage.getItem(NAME_KEY) || ''; } catch (_) { /* optional */ }
+        // The box shows the visitor's own avatar, not a plus (which read as "attach"); it follows the name they type.
+        const me = composer.querySelector('.vc-me');
+        let painted = '';
+        const paint = () => {
+            if (painted && !me.isConnected) return false;   // a closed sheet's box
+            const seed = seedFor({ name: nameField.value.trim(), seed: mySeed });
+            if (seed !== painted) { painted = seed; me.innerHTML = avatar(seed); }
+        };
+        paint();
+        composerAvatars.add(paint);
+        nameField.addEventListener('input', paint);
 
         let noteTimer = 0;
         const grow = () => {
@@ -260,7 +282,7 @@
             if (!text) return;
             const name = nameField.value.trim().slice(0, NAME_MAX);
             try { localStorage.setItem(NAME_KEY, name); } catch (_) { /* optional */ }
-            const shown = show({ text, name, time: Date.now(), seed: 'me' });
+            const shown = show({ text, name, time: Date.now(), seed: mySeed });
             field.value = '';
             grow();
             field.focus();
