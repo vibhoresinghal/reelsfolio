@@ -7292,12 +7292,18 @@
                 }
 
                 if (!_isDragging) return;
+                if (_dragSource === 'backdrop' && !_backdropMoved) {
+                    // Until it has moved a little it may yet be a tap: leave the sheet where it is.
+                    if (Math.abs(clientY - _backdropY) < 8) return;
+                    _backdropMoved = true;
+                    _dragStartY = clientY;
+                }
                 const deltaY = _dragStartY - clientY;
                 const vh = window.innerHeight;
                 const newRatio = _dragStartRatio + (deltaY / vh);
 
                 // If dragging up past max, clamp and unlock content scroll
-                if (newRatio >= MAX_SHEET) {
+                if (newRatio >= MAX_SHEET && _dragSource !== 'backdrop') {
                     applyLayout(MAX_SHEET, false);
                     lockContentScroll(false);
                     // Hand off to content scroll — reset drag state
@@ -7309,7 +7315,29 @@
                 applyLayout(newRatio, false);
             }
 
+            // The space above the sheet (the shrunken video and the background around it) drags the sheet like
+            // its handle does. A touch that stays put is still a tap, so tapping the video still closes the sheet;
+            // one that moved has been a drag, and the click that follows it is swallowed.
+            let _backdropY = 0, _backdropMoved = false, _swallowClick = 0;
+            function onBackdropStart(e) {
+                if (!_open || sheet.contains(e.target) || e.target.closest?.('button, a, input, textarea')) return;
+                if (e.touches && e.touches.length > 1) return;
+                const y = e.touches ? e.touches[0].clientY : e.clientY;
+                _isDragging = true;
+                _dragSource = 'backdrop';
+                _dragStartY = _backdropY = y;
+                _dragStartRatio = _sheetRatio;
+                _backdropMoved = false;
+            }
+            window.addEventListener('touchstart', onBackdropStart, { passive: true, capture: true });
+            window.addEventListener('mousedown', onBackdropStart, true);
+            window.addEventListener('click', (e) => {
+                if (Date.now() < _swallowClick) { e.stopPropagation(); e.preventDefault(); }
+            }, true);
+
             function onDragEnd() {
+                if (_dragSource === 'backdrop' && !_backdropMoved) { _dragSource = null; _isDragging = false; return; }   // a tap
+                if (_dragSource === 'backdrop') _swallowClick = Date.now() + 400;
                 _dragSource = null;
                 lockContentScroll(false);
                 if (!_isDragging) return;
