@@ -103,13 +103,7 @@ body:has(.video-section.active.landscape-mode) .contact-capsule {
 .contact-capsule-name {
     padding: 0 10px 0 4px;
     color: rgba(244, 239, 230, 0.92);
-    font: 400 14px/1 "Momo Trust Display", Inter, system-ui, sans-serif;
-    letter-spacing: 0.01em;
-}
-
-/* Two-tone, like the name and titles on the page. */
-.contact-capsule-name span {
-    color: rgba(244, 239, 230, 0.45);
+    font: 500 13px/1 Inter, system-ui, sans-serif;
 }
 
 .contact-capsule-links {

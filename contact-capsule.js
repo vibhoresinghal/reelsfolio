@@ -1,33 +1,9 @@
-/* Contact capsule: the first time a visitor reaches a reel in a visit, the capsule opens by itself for a moment,
-   so they learn there is something inside it. After that it opens only on hover or keyboard focus. */
+/* Contact capsule: opens only on hover or keyboard focus. */
 (() => {
     'use strict';
     const capsule = document.getElementById('contactCapsule');
     if (!capsule) return;
-    const KEY = 'reelfolio.contact-hinted';
-    const wide = matchMedia('(min-width: 1025px)');
-    const still = matchMedia('(prefers-reduced-motion: reduce)');
-    const seen = () => { try { return sessionStorage.getItem(KEY) === '1'; } catch { return false; } };
-    const remember = () => { try { sessionStorage.setItem(KEY, '1'); } catch {} };
 
-    let timer = 0, waiting = 0;
-    function check() {
-        waiting = 0;
-        if (seen() || !wide.matches || still.matches) return;
-        if (!document.querySelector('.video-section.active') || document.body.classList.contains('case-popup-open')) return;
-        remember();
-        watch.disconnect();
-        // Let the reel settle in, then open briefly.
-        timer = setTimeout(() => {
-            capsule.classList.add('is-open');
-            timer = setTimeout(() => capsule.classList.remove('is-open'), 2200);
-        }, 900);
-    }
-    function schedule() {
-        if (!waiting) waiting = setTimeout(check, 250);
-    }
-    // Moving away mid-hint closes it at once.
-    capsule.addEventListener('pointerenter', () => { clearTimeout(timer); capsule.classList.remove('is-open'); });
     // The initials and name take you back to the intro, from any reel.
     capsule.querySelector('.contact-capsule-home')?.addEventListener('click', () => {
         capsule.classList.remove('is-open');
@@ -74,8 +50,4 @@
         wait.observe(document.body, {childList: true, subtree: true});
     }
 
-    // A reel counts as reached when it becomes the active section, however the visitor got there.
-    const watch = new MutationObserver(schedule);
-    // The reels are built after this script runs, so it watches the page as a whole until the hint has shown.
-    if (!seen()) watch.observe(document.body, {subtree: true, attributes: true, attributeFilter: ['class']});
 })();
