@@ -65,19 +65,37 @@
         inset 0 2px 29px rgba(0, 0, 0, 0.3), inset 0 -1px 0 rgba(255, 255, 255, 0.06); }
 .comment-pill.vc-composer::before { display: none; }
 /* Open, it grows to two rows: a capsule's ends would turn into half-ovals, so it takes the notes' corners. */
+/* Opening and closing is one container transform: the corners ease from capsule to card while the second row
+   unfolds below the first and the box grows upward from its docked foot (the reverse on closing). The capsule's
+   radius is the closed box's half height, not a large number, so the corners start moving at once. */
+.comment-pill.vc-composer { --vc-ease: cubic-bezier(0.32, 0.72, 0, 1);
+    transition: border-radius 0.42s var(--vc-ease), padding 0.42s var(--vc-ease); }
+.comment-pill.vc-composer:not(.is-open) { border-radius: var(--vc-capsule, 29px); }
 .comment-pill.vc-composer.is-open { border-radius: 22px; }
 .comment-pill.vc-composer textarea::placeholder { color: oklch(from var(--active-bg-color) 0.8 0.04 h / 0.6); }
 .vc-composer .comment-icon { background: oklch(from var(--active-bg-color) 0.42 0.05 h); color: rgba(255, 255, 255, 0.7); }
 /* The box carries the visitor's own avatar, drawn like the ones beside every comment. */
 .vc-composer .comment-icon.vc-me { overflow: hidden; padding: 0; background: rgba(255, 255, 255, 0.1); }
 .vc-composer .comment-icon.vc-me svg { width: 100%; height: 100%; }
-.vc-composer-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+.vc-composer-body { flex: 1; min-width: 0; display: flex; flex-direction: column; padding-top: 6px; }
 .vc-composer textarea, .vc-composer input { width: 100%; border: 0; outline: none; background: none; padding: 0;
     color: rgba(255, 255, 255, 0.9); font: inherit; line-height: 1.45; resize: none; }
 .vc-composer textarea::placeholder, .vc-composer input::placeholder { color: rgba(255, 255, 255, 0.4); }
 .vc-composer textarea { display: block; height: 1.45em; max-height: 6em; overflow-y: auto; scrollbar-width: none; }
-.vc-composer-extra { display: none; align-items: center; gap: 8px; }
-.vc-composer.is-open .vc-composer-extra { display: flex; }
+.vc-composer-extra { display: flex; align-items: center; gap: 8px; padding-top: 8px; }
+/* The second row keeps its own height and never moves: a wrapper around it opens from nothing, uncovering it top
+   down while the box grows, and the row fades in just behind. (Squeezing the row itself made its centred name
+   field drift as it grew.) */
+.vc-composer-reveal { max-height: 0; opacity: 0; visibility: hidden;
+    overflow: clip; overflow-clip-margin: 4px;
+    transition: max-height 0.42s var(--vc-ease),
+        opacity 0.16s ease, visibility 0s linear 0.42s; }
+.vc-composer.is-open .vc-composer-reveal { max-height: 38px; opacity: 1; visibility: visible;
+    transition: max-height 0.42s var(--vc-ease), opacity 0.28s ease 0.1s, visibility 0s; }
+@media (prefers-reduced-motion: reduce) {
+    .comment-pill.vc-composer, .vc-composer-reveal, .vc-composer.is-open .vc-composer-reveal { transition: none; }
+}
+
 .vc-composer.is-open { padding-bottom: 10px; }
 .vc-composer input { font-size: 12px; flex: 1; min-width: 0; }
 .vc-composer-count { font-size: 11px; color: rgba(255, 255, 255, 0.35); white-space: nowrap; }

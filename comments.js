@@ -290,12 +290,12 @@
         composer.innerHTML = `<div class="comment-icon vc-me" aria-hidden="true"></div>
             <div class="vc-composer-body">
                 <textarea rows="1" maxlength="${MAX}" placeholder="Add a comment" aria-label="Add a comment"></textarea>
-                <div class="vc-composer-extra">
+                <div class="vc-composer-reveal"><div class="vc-composer-extra">
                     <input type="text" maxlength="${NAME_MAX}" placeholder="Your name (optional)" aria-label="Your name" autocomplete="nickname">
                     <input class="vc-website" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
                     <span class="vc-composer-count" aria-live="polite"></span>
                     <button class="vc-composer-send" type="button" aria-label="Post comment" disabled>${sendIcon}</button>
-                </div>
+                </div></div>
             </div>`;
         const field = composer.querySelector('textarea');
         const nameField = composer.querySelector('input[aria-label="Your name"]');
