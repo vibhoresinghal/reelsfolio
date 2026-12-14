@@ -1,4 +1,4 @@
-/* Visitor comments beside each reel (desktop only, like the pill column they join).
+/* Visitor comments: beside each reel on desktop, in the project sheet on phones.
    Comments live in the ReelsFolio worker (cloudflare-worker.js, table `comments`): every reel's comments come in
    one request, and a new one goes live as soon as it is posted. The dashboard can hide one afterwards.
    Styles are in comments.css. */
@@ -27,7 +27,7 @@
     const mine = () => { try { return (JSON.parse(localStorage.getItem(MINE_KEY)) || []).filter(c => Date.now() - c.time < 600000); } catch (_) { return []; } };
     const remember = comment => { try { localStorage.setItem(MINE_KEY, JSON.stringify([...mine(), comment].slice(-20))); } catch (_) { /* optional */ } };
 
-    const send = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+    const sendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
     const plus = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
 
     function ago(time) {
@@ -184,18 +184,112 @@
 
     const threads = new Map();   // video id → { list, sync, shown: Set of comment ids }
     let fetched = null;
+    const commentsFor = id => {
+        const seen = new Set(), all = [...((fetched && fetched[id]) || []), ...mine().filter(c => c.videoId === id)];
+        return all.filter(c => !seen.has(c.id) && seen.add(c.id)).sort((a, b) => a.time - b.time);
+    };
 
     function fill(id) {
         const thread = threads.get(id);
         if (!thread || !fetched) return;
-        const comments = [...(fetched[id] || []), ...mine().filter(c => c.videoId === id)];
-        comments.sort((a, b) => a.time - b.time).forEach(comment => {
+        commentsFor(id).forEach(comment => {
             if (thread.shown.has(comment.id)) return;
             thread.shown.add(comment.id);
             thread.list.appendChild(visitorPill(comment, false));
         });
         thread.sync();
         setTimeout(thread.sync, 400);
+    }
+
+    async function send(id, text, name, website) {
+        const response = await fetch(`${WORKER}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ videoId: id, text, name, visitorId: visitorId(), website }) });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok || !result.comment) throw new Error(result.message || 'That did not go through. Try again.');
+        const comment = result.comment;
+        if (comment.id) {
+            remember(comment);
+            if (fetched) (fetched[id] = fetched[id] || []).push(comment);
+            threads.get(id)?.shown.add(comment.id);
+        }
+        return comment;
+    }
+
+    // The composer: one line that opens to a name field and a send button. `show(draft)` puts the new comment on
+    // screen at once and returns { settle(comment), fail() } for when the worker answers.
+    function makeComposer(id, show, reveal = () => {}) {
+        const composer = document.createElement('div');
+        composer.className = 'comment-pill vc-composer';
+        composer.innerHTML = `<div class="comment-icon">${plus}</div>
+            <div class="vc-composer-body">
+                <textarea rows="1" maxlength="${MAX}" placeholder="Add a comment" aria-label="Add a comment"></textarea>
+                <div class="vc-composer-extra">
+                    <input type="text" maxlength="${NAME_MAX}" placeholder="Your name (optional)" aria-label="Your name" autocomplete="nickname">
+                    <input class="vc-website" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+                    <span class="vc-composer-count" aria-live="polite"></span>
+                    <button class="vc-composer-send" type="button" aria-label="Post comment" disabled>${sendIcon}</button>
+                </div>
+            </div>`;
+        const field = composer.querySelector('textarea');
+        const nameField = composer.querySelector('input[aria-label="Your name"]');
+        const trap = composer.querySelector('.vc-website');
+        const button = composer.querySelector('button');
+        const count = composer.querySelector('.vc-composer-count');
+        try { nameField.value = localStorage.getItem(NAME_KEY) || ''; } catch (_) { /* optional */ }
+
+        let noteTimer = 0;
+        const grow = () => {
+            field.style.height = 'auto';
+            field.style.height = Math.min(field.scrollHeight, 87) + 'px';
+            const left = MAX - field.value.length;
+            if (!count.classList.contains('is-note')) count.textContent = left <= 30 ? String(left) : '';
+            button.disabled = !field.value.trim();
+            if (composer.classList.contains('is-open')) reveal(composer);
+        };
+        const note = message => {
+            clearTimeout(noteTimer);
+            count.textContent = message; count.classList.add('is-note');
+            noteTimer = setTimeout(() => { count.classList.remove('is-note'); grow(); }, 4000);
+        };
+        const open = () => { composer.classList.add('is-open'); reveal(composer); };
+        const close = () => { if (!field.value.trim()) composer.classList.remove('is-open'); };
+
+        // The comment shows at once, faint, and settles when the worker has it; if it says no, the words go back.
+        const post = async () => {
+            const text = field.value.trim().replace(/\s+/g, ' ');
+            if (!text) return;
+            const name = nameField.value.trim().slice(0, NAME_MAX);
+            try { localStorage.setItem(NAME_KEY, name); } catch (_) { /* optional */ }
+            const shown = show({ text, name, time: Date.now(), seed: 'me' });
+            field.value = '';
+            grow();
+            field.focus();
+            try {
+                shown.settle(await send(id, text, name, trap.value));
+            } catch (error) {
+                shown.fail();
+                if (!field.value) { field.value = text; grow(); open(); }
+                note(error.message && !/fetch|network/i.test(error.message) ? error.message : 'Could not post. Try again.');
+            }
+        };
+
+        // A click anywhere on the pill opens it, but the name field and send button keep their own focus.
+        composer.addEventListener('click', event => {
+            open();
+            if (!event.target.closest('input, button')) field.focus();
+        });
+        field.addEventListener('focus', open);
+        field.addEventListener('input', grow);
+        composer.addEventListener('focusout', () => setTimeout(() => { if (!composer.contains(document.activeElement)) close(); }, 0));
+        field.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); post(); }
+            if (event.key === 'Escape') { field.value = ''; grow(); field.blur(); composer.classList.remove('is-open'); }
+        });
+        nameField.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); post(); } });
+        button.addEventListener('click', event => { event.stopPropagation(); post(); });
+        // Typing and touching here belong to the comments, not to the reel navigation or sheet dragging underneath.
+        for (const type of ['keydown', 'keyup', 'pointerdown', 'click', 'touchstart']) composer.addEventListener(type, event => event.stopPropagation());
+        return composer;
     }
 
     function attach(section) {
@@ -218,90 +312,17 @@
             if (column.scrollHeight > column.clientHeight && !(event.deltaY < 0 && atTop) && !(event.deltaY > 0 && atEnd)) event.stopPropagation();
         }, { passive: true });
 
-        const composer = document.createElement('div');
-        composer.className = 'comment-pill vc-composer';
-        composer.innerHTML = `<div class="comment-icon">${plus}</div>
-            <div class="vc-composer-body">
-                <textarea rows="1" maxlength="${MAX}" placeholder="Add a comment" aria-label="Add a comment"></textarea>
-                <div class="vc-composer-extra">
-                    <input type="text" maxlength="${NAME_MAX}" placeholder="Your name (optional)" aria-label="Your name" autocomplete="nickname">
-                    <input class="vc-website" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
-                    <span class="vc-composer-count" aria-live="polite"></span>
-                    <button class="vc-composer-send" type="button" aria-label="Post comment" disabled>${send}</button>
-                </div>
-            </div>`;
-        const field = composer.querySelector('textarea');
-        const nameField = composer.querySelector('input[aria-label="Your name"]');
-        const trap = composer.querySelector('.vc-website');
-        const button = composer.querySelector('button');
-        const count = composer.querySelector('.vc-composer-count');
-        try { nameField.value = localStorage.getItem(NAME_KEY) || ''; } catch (_) { /* optional */ }
-
-        let noteTimer = 0;
-        const note = message => {
-            clearTimeout(noteTimer);
-            count.textContent = message; count.classList.add('is-note');
-            noteTimer = setTimeout(() => { count.classList.remove('is-note'); grow(); }, 4000);
-        };
-        const grow = () => {
-            field.style.height = 'auto';
-            field.style.height = Math.min(field.scrollHeight, 87) + 'px';
-            const left = MAX - field.value.length;
-            if (!count.classList.contains('is-note')) count.textContent = left <= 30 ? String(left) : '';
-            button.disabled = !field.value.trim();
-        };
-        const open = () => composer.classList.add('is-open');
-        const close = () => { if (!field.value.trim()) composer.classList.remove('is-open'); };
-
-        // The pill shows at once, faint, and settles when the worker has it; if it says no, the words go back.
-        const post = async () => {
-            const text = field.value.trim().replace(/\s+/g, ' ');
-            if (!text) return;
-            const name = nameField.value.trim().slice(0, NAME_MAX);
-            try { localStorage.setItem(NAME_KEY, name); } catch (_) { /* optional */ }
-            const draft = { text, name, time: Date.now(), seed: 'me' };
+        const composer = makeComposer(id, draft => {
             const pill = visitorPill(draft, true);
             pill.classList.add('vc-sending');
             list.appendChild(pill);
             column.scrollTo({ top: column.scrollHeight, behavior: 'smooth' });
             sync();
-            field.value = '';
-            grow();
-            field.focus();
-            try {
-                const response = await fetch(`${WORKER}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ videoId: id, text, name, visitorId: visitorId(), website: trap.value }) });
-                const result = await response.json().catch(() => ({}));
-                if (!response.ok || !result.comment) throw new Error(result.message || 'That did not go through. Try again.');
-                const comment = result.comment;
-                const settled = visitorPill(comment, false);
-                pill.replaceWith(settled);
-                threads.get(id).shown.add(comment.id);
-                if (comment.id) remember(comment);
-            } catch (error) {
-                pill.remove();
-                if (!field.value) { field.value = text; grow(); open(); }
-                note(error.message && !/fetch|network/i.test(error.message) ? error.message : 'Could not post. Try again.');
-            }
-            sync();
-        };
-
-        // A click anywhere on the pill opens it, but the name field and send button keep their own focus.
-        composer.addEventListener('click', event => {
-            open();
-            if (!event.target.closest('input, button')) field.focus();
+            return {
+                settle: comment => { pill.replaceWith(visitorPill(comment, false)); sync(); },
+                fail: () => { pill.remove(); sync(); },
+            };
         });
-        field.addEventListener('focus', open);
-        field.addEventListener('input', grow);
-        composer.addEventListener('focusout', () => setTimeout(() => { if (!composer.contains(document.activeElement)) close(); }, 0));
-        field.addEventListener('keydown', event => {
-            if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); post(); }
-            if (event.key === 'Escape') { field.value = ''; grow(); field.blur(); composer.classList.remove('is-open'); }
-        });
-        nameField.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); post(); } });
-        button.addEventListener('click', event => { event.stopPropagation(); post(); });
-        // Typing and scrolling here belong to the comments, not to the reel navigation underneath.
-        for (const type of ['keydown', 'keyup', 'pointerdown', 'click', 'touchstart']) composer.addEventListener(type, event => event.stopPropagation());
         const dock = document.createElement('div');
         dock.className = 'vc-dock';
         dock.appendChild(composer);
@@ -311,13 +332,65 @@
         setTimeout(sync, 700);
     }
 
+    // Phones: in the project sheet (index.html, populateContent) visitors' comments carry on the highlights list, in
+    // its own row style, oldest first, as they do in the desktop column; the composer follows them. (A composer
+    // pinned to the sheet's foot would cover the highlights: the sheet runs below the screen until dragged up.)
+    function sheetRow(comment) {
+        const row = document.createElement('div');
+        row.className = 'info-panel-comment vc-sheet-comment';
+        const icon = document.createElement('div');
+        icon.className = 'info-panel-comment-icon vc-sheet-avatar';
+        icon.setAttribute('aria-hidden', 'true');
+        icon.innerHTML = avatar(seedFor(comment));
+        const body = document.createElement('div');
+        body.className = 'info-panel-comment-text';
+        const meta = document.createElement('span');
+        meta.className = 'vc-visitor-meta';
+        meta.dataset.name = comment.name || 'Visitor';
+        meta.dataset.time = comment.time;
+        meta.textContent = `${meta.dataset.name} · ${ago(comment.time)}`;
+        const text = document.createElement('span');
+        text.className = 'vc-sheet-text';
+        text.textContent = comment.text;
+        body.append(meta, text);
+        row.append(icon, body);
+        return row;
+    }
+    let sheet = null;   // { container, id, list }
+    function renderSheet() {
+        if (!sheet) return;
+        const comments = commentsFor(sheet.id);
+        sheet.list.replaceChildren(...comments.map(sheetRow));
+    }
+    function mountSheet(container, id) {
+        if (!container || !id || id === 'landing' || id === 'landing-video') { sheet = null; return; }
+        const section = document.createElement('section');
+        section.className = 'vc-sheet';
+        section.setAttribute('aria-label', 'Comments');
+        section.innerHTML = '<div class="vc-sheet-list"></div>';
+        const list = section.querySelector('.vc-sheet-list');
+        // The box is the sheet content's last child, so it stays pinned to the foot however far the sheet scrolls.
+        const compose = document.createElement('div');
+        compose.className = 'vc-sheet-compose';
+        compose.appendChild(makeComposer(id, draft => {
+            const row = sheetRow(draft);
+            row.classList.add('vc-sending');
+            list.appendChild(row);
+            return { settle: () => renderSheet(), fail: () => { row.remove(); renderSheet(); } };
+        }, composer => window.revealInInfoPanel?.(composer)));
+        container.append(section, compose);
+        sheet = { container, id, list };
+        renderSheet();
+    }
+    window.ReelComments = { mountSheet };
+
     function attachAll() { document.querySelectorAll('.video-section').forEach(attach); }
     attachAll();
     new MutationObserver(attachAll).observe(document.body, { childList: true, subtree: true });
 
     // One request for every reel's comments, once the page has loaded, so it never competes with the intro video.
     const load = () => fetch(`${WORKER}/comments/all`).then(r => r.ok ? r.json() : {}).catch(() => ({}))
-        .then(all => { fetched = all && typeof all === 'object' ? all : {}; threads.forEach((_, id) => fill(id)); });
+        .then(all => { fetched = all && typeof all === 'object' ? all : {}; threads.forEach((_, id) => fill(id)); renderSheet(); });
     if (document.readyState === 'complete') setTimeout(load, 1500);
     else window.addEventListener('load', () => setTimeout(load, 1500), { once: true });
 

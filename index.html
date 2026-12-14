@@ -30,7 +30,7 @@
     <script defer src="animation-visibility.js"></script>
     <script defer src="volume-control.js?v=5"></script>
     <script defer src="contact-capsule.js?v=8"></script>
-    <script defer src="comments.js?v=1"></script>
+    <script defer src="comments.js?v=6"></script>
     <link rel="stylesheet" href="case-popup.css?v=8">
     <script defer src="case-popup.js?v=11"></script>
 
@@ -3204,7 +3204,7 @@
                 left: 0;
                 right: 0;
                 top: 100%;
-                height: 70vh;
+                height: 92vh;
                 z-index: 12000;
                 display: flex;
                 flex-direction: column;
@@ -3301,16 +3301,20 @@
                 margin: 0;
             }
 
+            /* A compact button at the top right of the description, which wraps beside it and runs on below, so
+               it takes no row of its own; the comment box is the sheet's one full-width action. */
+            .info-panel-header { display: flow-root; }
             .info-panel-link {
                 display: inline-flex;
-                width: 100%;
+                float: right;
+                width: auto;
                 box-sizing: border-box;
                 justify-content: center;
                 min-height: 44px;
                 align-items: center;
                 gap: 8px;
-                margin-top: 12px;
-                padding: 8px 14px;
+                margin: 0 0 6px 14px;
+                padding: 8px 16px;
                 font-size: 13px;
                 font-weight: 500;
                 text-decoration: none;
@@ -3574,6 +3578,21 @@
                     transition: none !important;
                 }
             }
+
+            /* Returning after the project sheet closes, the arrows fade in with the other controls. Their own rule
+               above keeps them hidden for 0.4s first, which left them popping in after everything else. */
+            body.info-panel-controls-returning .video-nav-arrows :is(#navArrowUp, #navArrowDown):not(.hidden) {
+                transition:
+                    opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
+                    visibility 0s,
+                    height 0.48s cubic-bezier(0.22, 1, 0.36, 1),
+                    margin-bottom 0.48s cubic-bezier(0.22, 1, 0.36, 1) !important;
+            }
+            body.info-panel-controls-returning.info-panel-controls-pending .video-nav-arrows :is(#navArrowUp, #navArrowDown) {
+                opacity: 0 !important;
+                visibility: hidden !important;
+                transition: none !important;
+            }
         }
 
         @media (max-width: 600px) {
@@ -3677,7 +3696,7 @@
     </style>
     <link rel="stylesheet" href="volume-control.css?v=5">
     <link rel="stylesheet" href="contact-capsule.css?v=16">
-    <link rel="stylesheet" href="comments.css?v=1">
+    <link rel="stylesheet" href="comments.css?v=7">
     <link rel="stylesheet" href="dither-background.css?v=14">
 </head>
 
@@ -6846,7 +6865,10 @@
 
             // The sheet height = viewport − video area. We express state as
             // sheetRatio ∈ [0, MAX_SHEET] where 0 = closed, MAX_SHEET = fully open.
-            const MAX_SHEET = 0.62;   // sheet can cover up to 62 % of viewport
+            // It opens to at most VIDEO_SHEET, with the video shrunk into the space above. Dragged or scrolled further,
+            // as in Instagram's comments, it rises to MAX_SHEET and slides over the video, which stays where it was.
+            const VIDEO_SHEET = 0.62;
+            const MAX_SHEET = 0.9;
             let OPEN_SHEET = 0.50; // Measured from the current project's content.
             const toolbar = document.getElementById('infoPanelToolbar');
             const titleEl = document.getElementById('infoPanelTitle');
@@ -6900,6 +6922,7 @@
 
             function frameLayout(ratio) {
                 if (!_activeFrame || ratio === 0) return { videoScale: 1, ty: 0 };
+                ratio = Math.min(ratio, VIDEO_SHEET);
                 const availableHeight = window.innerHeight * (1 - ratio);
                 const bounds = _activeFrame.getBoundingClientRect();
                 const currentY = parseFloat(getComputedStyle(_activeFrame).getPropertyValue('--ip-ty')) || 0;
@@ -6919,7 +6942,7 @@
                 // so there's visible padding above and below it.
                 const { videoScale, ty } = frameLayout(_sheetRatio);
 
-                const t = Math.max(0, (_sheetRatio - 0.05) / (MAX_SHEET - 0.05));
+                const t = Math.max(0, (Math.min(_sheetRatio, VIDEO_SHEET) - 0.05) / (VIDEO_SHEET - 0.05));
                 const radius = t * 32;
 
                 // Center the video in the area above the sheet, nudged down
@@ -6954,7 +6977,7 @@
                 const vh = window.innerHeight;
                 const sheetH = clamped * vh;
                 const { videoScale, ty } = frameLayout(clamped);
-                const t = Math.max(0, (clamped - 0.05) / (MAX_SHEET - 0.05));
+                const t = Math.max(0, (Math.min(clamped, VIDEO_SHEET) - 0.05) / (VIDEO_SHEET - 0.05));
                 const radius = t * 32;
 
                 // A small shared overshoot makes the sheet and video settle together.
@@ -7007,7 +7030,6 @@
                 if (videoData.link) html += `<a class="info-panel-link" ${videoData.link.popup ? `role="button" tabindex="0" data-href="${videoData.link.url}"` : `href="${videoData.link.url}"`}${videoData.link.popup ? ` data-case-popup="${encodeURIComponent(JSON.stringify(videoData.link.chapters || [{ title: videoData.title, url: videoData.link.url }]))}" data-case-label="${videoData.title.replace(/"/g, '&quot;')}" data-case-video="${videoData.id}"${videoData.link.slug ? ` data-case-slug="${videoData.link.slug}"` : ''}` : ''} target="_blank" rel="noopener noreferrer">${videoData.link.icon === 'zoom' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10a7 7 0 1 0 14 0a7 7 0 1 0-14 0M7 10h6M10 7v6M21 21l-6-6"/></svg>${videoData.link.text}` : videoData.link.icon === 'eye' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 12a2 2 0 1 0 4 0a2 2 0 0 0-4 0"/><path d="M21 12c-2.4 4-5.4 6-9 6c-3.6 0-6.6-2-9-6c2.4-4 5.4-6 9-6c3.6 0 6.6 2 9 6"/></svg>${videoData.link.text}` : videoData.link.icon === 'book' ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 19a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6a9 9 0 0 1 9 0a9 9 0 0 1 9 0M3 6v13M12 6v13M21 6v13"/></svg>${videoData.link.text}` : videoData.link.icon === 'expand' ? `${videoData.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.5 4H20v5.5M20 4l-6.5 6.5M9.5 20H4v-5.5M4 20l6.5-6.5"/></svg>` : videoData.link.icon === 'arrow' ? `${videoData.link.text}<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 17 17 7M8.5 7H17v8.5"/></svg>` : `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path fill-rule="evenodd" d="M19.902 4.098a3.75 3.75 0 00-5.304 0l-4.5 4.5a3.75 3.75 0 001.035 6.037.75.75 0 01-.646 1.353 5.25 5.25 0 01-1.449-8.45l4.5-4.5a5.25 5.25 0 117.424 7.424l-1.757 1.757a.75.75 0 11-1.06-1.06l1.757-1.757a3.75 3.75 0 000-5.304zm-7.389 4.267a.75.75 0 011-.353 5.25 5.25 0 011.449 8.45l-4.5 4.5a5.25 5.25 0 11-7.424-7.424l1.757-1.757a.75.75 0 111.06 1.06l-1.757 1.757a3.75 3.75 0 105.304 5.304l4.5-4.5a3.75 3.75 0 00-1.035-6.037.75.75 0 01-.354-1z" clip-rule="evenodd" /></svg>${videoData.link.text}`}</a>`;
                 html += '</div>';
                 if (videoData.comments && videoData.comments.length > 0) {
-                    html += '<p class="info-panel-comments-heading">Highlights</p>';
                     videoData.comments.forEach(c => {
                         const bg = c.avatarColor || (c.type === 'avatar' ? '#3498db' : 'rgba(255,255,255,0.12)');
                         html += `<div class="info-panel-comment">
@@ -7017,7 +7039,11 @@
                     });
                 }
                 contentEl.innerHTML = html;
+                // Visitor comments and their composer (comments.js).
+                window.ReelComments?.mountSheet(contentEl, videoData.id);
                 const projectLink = contentEl.querySelector('.info-panel-link');
+                // The button floats at the top right of the description, which wraps beside it and runs on below.
+                if (projectLink) projectLink.parentElement.prepend(projectLink);
                 if (projectLink && videoData.link?.text === 'Figma Community') {
                     projectLink.lastChild.textContent = 'View Figma project';
                 }
@@ -7061,9 +7087,11 @@
                     const style = getComputedStyle(child);
                     return height + child.offsetHeight + parseFloat(style.marginTop) + parseFloat(style.marginBottom);
                 }, parseFloat(contentStyle.paddingTop) + parseFloat(contentStyle.paddingBottom));
-                OPEN_SHEET = Math.min(MAX_SHEET, Math.max(0.25,
+                OPEN_SHEET = Math.min(VIDEO_SHEET, Math.max(0.25,
                     (naturalHeight + dragger.offsetHeight + toolbar.offsetHeight + 8) / window.innerHeight));
                 lockContentScroll(false);
+                // A full screen tall, so it reaches the bottom edge at any height it is raised to.
+                sheet.style.height = window.innerHeight + 'px';
                 sheet.classList.add('visible');
 
                 // Disable page scroll
@@ -7077,9 +7105,50 @@
                 closeButton.focus({ preventScroll: true });
             };
 
+            // With the on-screen keyboard up, the sheet stays fully raised and its scrolling area ends at the
+            // keyboard's top edge, so the comment box (sticky at the foot of that area) sits right on the keys, as in
+            // Instagram's comments. The browser reports the keyboard through visualViewport.
+            let _keyboard = false;
+            function fitKeyboard() {
+                const vv = window.visualViewport;
+                const typing = _open && vv && window.innerHeight - vv.height > 120
+                    && document.activeElement && contentEl.contains(document.activeElement);
+                if (typing) {
+                    _keyboard = true;
+                    if (!isSheetAtMax()) applyLayoutSnap(MAX_SHEET, true);
+                    // Measured from where the fully raised sheet's content starts, so it holds while the sheet rises.
+                    const contentTop = window.innerHeight * (1 - MAX_SHEET) + dragger.offsetHeight + toolbar.offsetHeight;
+                    contentEl.style.maxHeight = Math.max(0, vv.offsetTop + vv.height - contentTop) + 'px';
+                } else if (_keyboard) {
+                    _keyboard = false;
+                    if (_open) applyLayout(_sheetRatio, false);
+                }
+            }
+            // The comment box sits at the end of the sheet's content. When a visitor starts writing, raise the sheet
+            // all the way and keep the box in view.
+            window.revealInInfoPanel = function(el) {
+                if (!_open || !el || !contentEl.contains(el)) return;
+                if (!_keyboard && _sheetRatio < MAX_SHEET - 0.01) applyLayoutSnap(MAX_SHEET, true);
+                const keep = () => {
+                    fitKeyboard();
+                    const over = el.getBoundingClientRect().bottom - contentEl.getBoundingClientRect().bottom + 12;
+                    if (over > 0) contentEl.scrollTop += over;
+                };
+                keep();
+                setTimeout(keep, 120);
+                setTimeout(keep, 550);
+            };
+            window.visualViewport?.addEventListener('resize', () => {
+                if (!_open) return;
+                fitKeyboard();
+                const box = document.activeElement?.closest?.('.vc-composer');
+                if (box && contentEl.contains(box)) window.revealInInfoPanel(box);
+            });
+
             window.closeInfoPanel = function() {
                 if (!_open) return;
                 _open = false;
+                if (_keyboard) { _keyboard = false; document.activeElement?.blur?.(); }
                 _isDragging = false;
                 _dragSource = null;
                 sheet.inert = true;
@@ -7249,8 +7318,10 @@
                 if (_sheetRatio < OPEN_SHEET * 0.65) {
                     closeInfoPanel();
                 } else {
+                    // A deliberate pull settles in the direction it was going; a small one returns to the nearer height.
+                    const moved = _sheetRatio - _dragStartRatio;
                     const mid = (OPEN_SHEET + MAX_SHEET) / 2;
-                    const target = _sheetRatio > mid ? MAX_SHEET : OPEN_SHEET;
+                    const target = moved > 0.05 ? MAX_SHEET : moved < -0.05 ? OPEN_SHEET : _sheetRatio > mid ? MAX_SHEET : OPEN_SHEET;
                     const goingUp = target > _sheetRatio;
                     applyLayoutSnap(target, goingUp);
                 }
@@ -7272,7 +7343,7 @@
             window.addEventListener('resize', () => {
                 if (!_open) return;
                 if (window.innerWidth > 600) closeInfoPanel();
-                else applyLayout(_sheetRatio, false);
+                else { sheet.style.height = window.innerHeight + 'px'; if (!_keyboard) applyLayout(_sheetRatio, false); }
             });
 
             // Tap on description area opens the info panel on mobile
