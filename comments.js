@@ -194,9 +194,12 @@
     }
 
     const threads = new Map();   // video id → { list, sync, shown: Set of comment ids }
-    let fetched = null;
+    let fetched = null, fetchedAt = 0;
+    // This browser's own recent comments fill the gap until the fetched list catches up with them. Once the list was
+    // read after a comment was posted, the list decides: a comment it leaves out has been hidden, and stays out.
+    const pending = () => mine().filter(c => !(fetchedAt && c.time <= fetchedAt));
     const commentsFor = id => {
-        const seen = new Set(), all = [...((fetched && fetched[id]) || []), ...mine().filter(c => c.videoId === id)];
+        const seen = new Set(), all = [...((fetched && fetched[id]) || []), ...pending().filter(c => c.videoId === id)];
         return all.filter(c => !seen.has(c.id) && seen.add(c.id)).sort((a, b) => a.time - b.time);
     };
 
@@ -411,7 +414,13 @@
     new MutationObserver(attachAll).observe(document.body, { childList: true, subtree: true });
 
     // One request for every reel's comments, once the page has loaded, so it never competes with the intro video.
-    const load = () => fetch(`${WORKER}/comments/all`).then(r => r.ok ? r.json() : {}).catch(() => ({}))
+    const load = () => fetch(`${WORKER}/comments/all`)
+        .then(r => {
+            if (!r.ok) return {};
+            fetchedAt = Number(r.headers.get('X-Comments-At')) || 0;
+            return r.json();
+        })
+        .catch(() => ({}))
         .then(all => { fetched = all && typeof all === 'object' ? all : {}; threads.forEach((_, id) => fill(id)); renderSheet(); });
     if (document.readyState === 'complete') setTimeout(load, 1500);
     else window.addEventListener('load', () => setTimeout(load, 1500), { once: true });

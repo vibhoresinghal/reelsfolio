@@ -87,7 +87,15 @@ export default {
             }
 
             if (request.method === 'GET' && url.pathname === '/comments/all') {
-                return json(await loadComments(env), 200, { ...headers, 'Cache-Control': 'public, max-age=15' });
+                const all = await loadComments(env);
+                // When this list was read: a browser holding its own recent comments can tell from it whether the
+                // list already knew about one (and so dropped it as hidden) or was simply read before it existed.
+                return json(all, 200, {
+                    ...headers,
+                    'Cache-Control': 'public, max-age=15',
+                    'X-Comments-At': String(commentsMemo.at || Date.now()),
+                    'Access-Control-Expose-Headers': 'X-Comments-At',
+                });
             }
 
             if (request.method === 'POST' && url.pathname === '/comments') {

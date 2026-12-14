@@ -28,7 +28,8 @@ function worker(env = {}) {
         context.request = new Request('https://worker.test' + path, {method, headers: {'CF-Connecting-IP': '1.2.3.4', ...headers},
             body: body === undefined ? undefined : JSON.stringify(body)});
         const response = await vm.runInContext('worker.fetch(request, env)', context);
-        return {status: response.status, body: await response.json(), cache: response.headers.get('Cache-Control')};
+        return {status: response.status, body: await response.json(), cache: response.headers.get('Cache-Control'),
+            at: Number(response.headers.get('X-Comments-At')), exposed: response.headers.get('Access-Control-Expose-Headers')};
     };
     return {call, database};
 }
@@ -134,4 +135,12 @@ test('the dashboard calls a commenter by the name they last signed with, and oth
     assert.equal(byVisitor['visitor-999999'], null);
     const detail = await w.call('GET', '/analytics/visitors/visitor-123456?range=7d', undefined, auth);
     assert.equal(detail.body.visitor.name, 'Riya K');
+});
+
+test('the comment list says when it was read, so a browser can tell a hidden comment from a not-yet-listed one', async () => {
+    const w = worker();
+    const posted = await post(w, {text: 'Hide me later'});
+    const all = await w.call('GET', '/comments/all');
+    assert.equal(all.exposed, 'X-Comments-At');
+    assert.ok(all.at >= posted.body.comment.time, 'a list read after the post is stamped no earlier than the post');
 });
