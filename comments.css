@@ -31,6 +31,9 @@
 .vc-visitor-meta { font-size: 11px; line-height: 1.2; color: rgba(255, 255, 255, 0.42); }
 .comment-pill.vc-new { animation: vc-arrive 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both, subtleFloat 6s ease-in-out 0.5s infinite; }
 @keyframes vc-arrive { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
+/* Entering with its reel, or arriving while the reel shows: each pill a step after the one above, then it floats. */
+.comment-pill.vc-enter { animation: vc-arrive 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) var(--vc-delay, 0s) both,
+    subtleFloat 6s ease-in-out calc(var(--vc-delay, 0s) + 0.55s) infinite; }
 
 /* The composer, as drawn on the design canvas: a capsule a step lighter than the reel colour, lit from inside
    by soft deep shadows rather than pressed in like the notes, with a hairline edge. Alone at the foot of the

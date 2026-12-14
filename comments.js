@@ -203,14 +203,35 @@
         return all.filter(c => !seen.has(c.id) && seen.add(c.id)).sort((a, b) => a.time - b.time);
     };
 
+    // Pills enter one after another, rising into place: the whole column each time its reel comes on screen, and
+    // any comment that arrives while the reel is already showing. Without this a comment fetched after the column
+    // had faded in simply appeared. Pills in a pile (edgeEffect sets their animation to none) stay as they are.
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
+    const ENTER_STEP = 0.07, ENTER_MAX = 8;
+    function enter(pills, start) {
+        if (calm.matches) return;
+        pills.forEach((pill, i) => {
+            pill.classList.remove('vc-enter');
+            pill.style.setProperty('--vc-delay', `${(start + Math.min(i, ENTER_MAX) * ENTER_STEP).toFixed(2)}s`);
+        });
+        void pills[0]?.offsetWidth;   // restart the animation when the class goes back on
+        pills.forEach(pill => pill.classList.add('vc-enter'));
+    }
+    // The column itself fades in 0.4s after its reel becomes active; the pills follow just behind that.
+    const enterColumn = column => enter([...column.querySelectorAll('.comment-pill')], 0.35);
+
     function fill(id) {
         const thread = threads.get(id);
         if (!thread || !fetched) return;
+        const added = [];
         commentsFor(id).forEach(comment => {
             if (thread.shown.has(comment.id)) return;
             thread.shown.add(comment.id);
-            thread.list.appendChild(visitorPill(comment, false));
+            const pill = visitorPill(comment, false);
+            thread.list.appendChild(pill);
+            added.push(pill);
         });
+        if (added.length && thread.list.closest('.video-section')?.classList.contains('active')) enter(added, 0);
         thread.sync();
         setTimeout(thread.sync, 400);
     }
@@ -330,6 +351,12 @@
         const sync = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => edgeEffect(column)); };
         threads.set(id, { list, sync, shown: new Set() });
         column.addEventListener('scroll', sync, { passive: true });
+        let wasActive = section.classList.contains('active');
+        new MutationObserver(() => {
+            const active = section.classList.contains('active');
+            if (active && !wasActive) enterColumn(column);
+            wasActive = active;
+        }).observe(section, { attributes: true, attributeFilter: ['class'] });
         window.addEventListener('resize', sync);
         // Scrolling the column is reading comments, not moving to the next reel, until it reaches an end.
         column.addEventListener('wheel', event => {
@@ -353,6 +380,7 @@
         dock.appendChild(composer);
         column.append(list);
         section.appendChild(dock);
+        if (wasActive) enterColumn(column);
         fill(id);
         setTimeout(sync, 700);
     }
