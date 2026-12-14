@@ -216,8 +216,11 @@ body.desktop-fullscreen-mode .background-controller { display: none; }
 @media (max-width: 600px) {
     /* Fade to the mobile video's black surround before intro classes expire. */
     :root body .bg-layer { opacity: 0; transition: opacity 700ms ease-in-out !important; }
-    :root body.initial-media-pending .bg-layer,
-    :root body.info-panel-open .bg-layer { opacity: 1; }
+    :root body.initial-media-pending .bg-layer { opacity: 1; }
+    /* Behind the shrunken video while the project sheet is open the mat comes back only faintly, a darker shade
+       of the reel's colour over the black, so the video and the sheet stay what the eye goes to. Phone visitors
+       never see the mat otherwise, so it should not arrive as a new thing to look at. */
+    :root body.info-panel-open .bg-layer { opacity: 0.32; }
     .background-controller { top: max(12px, env(safe-area-inset-top)); right: 12px; }
     .background-launcher { min-height: 36px; padding: 0 11px; font-size: 11px; }
     .background-panel { padding: 18px; max-height: calc(100dvh - 135px); }
