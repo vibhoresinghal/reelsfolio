@@ -1,7 +1,8 @@
 /**
- * Cloudflare Worker for ReelsFolio likes + first-party analytics
+ * Cloudflare Worker for ReelsFolio likes, visitor comments and first-party analytics
  *
- * Likes and visit stories both live in D1. KV is only read once to copy old counts.
+ * Likes, comments and visit stories all live in D1. KV is only read once to copy old counts.
+ * Comments go live as soon as they are posted; the dashboard can hide one afterwards.
  *
  * One-time Cloudflare setup:
  * 1. Workers & Pages → D1 → Create database `reelfolio-analytics`
@@ -85,6 +86,14 @@ export default {
                 return json(likes, 200, cachedHeaders(headers));
             }
 
+            if (request.method === 'GET' && url.pathname === '/comments/all') {
+                return json(await loadComments(env), 200, { ...headers, 'Cache-Control': 'public, max-age=15' });
+            }
+
+            if (request.method === 'POST' && url.pathname === '/comments') {
+                return handleCommentPost(request, env, headers);
+            }
+
             if (request.method === 'POST' && url.pathname === '/events') {
                 return handleEvent(request, env, headers);
             }
@@ -118,6 +127,15 @@ export default {
                 if (request.method === 'GET' && url.pathname === '/analytics/sessions') {
                     return handleSessionList(url, env, headers);
                 }
+
+                if (request.method === 'GET' && url.pathname === '/analytics/comments') {
+                    return handleCommentList(env, headers);
+                }
+
+                const commentMatch = url.pathname.match(/^\/analytics\/comments\/(\d+)$/);
+                if (request.method === 'POST' && commentMatch) {
+                    return handleCommentStatus(Number(commentMatch[1]), request, env, headers);
+                }
             }
 
             return json({ error: 'Not found' }, 404, headers);
@@ -126,6 +144,138 @@ export default {
         }
     },
 };
+
+// ---- Visitor comments ----------------------------------------------------------------------------------------
+// Public text, so: short, plain, no links, a few a minute and twenty a day from one address, no repeats, and a
+// hidden field that only bots fill in. The address is kept only as a salted hash, for those limits.
+const COMMENT_MAX = 160;
+const COMMENT_NAME_MAX = 24;
+const COMMENT_PER_MINUTE = 3;
+const COMMENT_PER_DAY = 20;
+const COMMENT_LINK_RE = /(https?:\/\/|www\.|\b[a-z0-9-]+\.(com|net|org|io|co|in|xyz|ru|top|info|biz|app|dev|me|ly|gg|site|online|link|click)\b)/i;
+let commentsMemo = { value: null, at: 0 };
+let commentsTableReady = false;
+
+async function ensureCommentsTable(env) {
+    if (commentsTableReady) return;
+    await env.ANALYTICS.batch([
+        env.ANALYTICS.prepare(`
+            CREATE TABLE IF NOT EXISTS comments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                video_id TEXT NOT NULL,
+                text TEXT NOT NULL,
+                name TEXT,
+                visitor_id TEXT,
+                avatar_seed TEXT,
+                ip_hash TEXT,
+                created_at INTEGER NOT NULL,
+                status TEXT NOT NULL DEFAULT 'visible'
+            )
+        `),
+        env.ANALYTICS.prepare('CREATE INDEX IF NOT EXISTS idx_comments_video ON comments(video_id, created_at)'),
+        env.ANALYTICS.prepare('CREATE INDEX IF NOT EXISTS idx_comments_ip ON comments(ip_hash, created_at)'),
+    ]);
+    commentsTableReady = true;
+}
+
+function cleanCommentText(value, max) {
+    if (typeof value !== 'string') return '';
+    return value.replace(/[\u0000-\u001F\u007F\u200B-\u200F\u202A-\u202E\u2066-\u2069]/g, ' ')
+        .replace(/\s+/g, ' ').trim().slice(0, max).trim();
+}
+
+async function sha256(text) {
+    const bytes = new TextEncoder().encode(text);
+    const digest = await crypto.subtle.digest('SHA-256', bytes);
+    return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
+}
+
+function publicComment(row) {
+    return { id: row.id, videoId: row.video_id, text: row.text, name: row.name || '', time: row.created_at,
+        seed: row.avatar_seed || String(row.id) };
+}
+
+async function loadComments(env) {
+    if (!env.ANALYTICS) return {};
+    await ensureCommentsTable(env);
+    const now = Date.now();
+    if (commentsMemo.value && now - commentsMemo.at < 5000) return commentsMemo.value;
+    const result = await env.ANALYTICS.prepare(`
+        SELECT id, video_id, text, name, avatar_seed, created_at FROM comments
+        WHERE status = 'visible' ORDER BY created_at ASC, id ASC LIMIT 5000
+    `).all();
+    const byVideo = {};
+    for (const row of result.results || []) (byVideo[row.video_id] = byVideo[row.video_id] || []).push(publicComment(row));
+    commentsMemo = { value: byVideo, at: now };
+    return byVideo;
+}
+
+async function handleCommentPost(request, env, headers) {
+    if (!env.ANALYTICS) return json({ error: 'unavailable', message: 'Comments are resting. Try again soon.' }, 503, headers);
+    let body;
+    try { body = await readJson(request); } catch (_) { body = null; }
+    if (!body || typeof body !== 'object') return json({ error: 'bad_request', message: 'That did not go through.' }, 400, headers);
+
+    const videoId = body.videoId;
+    if (!LIKE_ID_RE.test(videoId || '')) return json({ error: 'bad_request', message: 'That did not go through.' }, 400, headers);
+    const text = cleanCommentText(body.text, COMMENT_MAX);
+    const name = cleanCommentText(body.name, COMMENT_NAME_MAX);
+    const visitorId = sessionIdOk(body.visitorId) ? body.visitorId : '';
+    const now = Date.now();
+    const seed = (await sha256(visitorId || `anon-${now}-${Math.random()}`)).slice(0, 12);
+
+    // A bot filled in the hidden field: say yes, keep nothing.
+    if (typeof body.website === 'string' && body.website.trim()) {
+        return json({ comment: { id: 0, videoId, text, name, time: now, seed } }, 200, headers);
+    }
+    if (!text) return json({ error: 'empty', message: 'Write something first.' }, 400, headers);
+    if (COMMENT_LINK_RE.test(text) || COMMENT_LINK_RE.test(name)) {
+        return json({ error: 'links', message: 'Links are not allowed here.' }, 400, headers);
+    }
+
+    await ensureCommentsTable(env);
+    const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'unknown';
+    const ipHash = (await sha256(`${env.COMMENT_SALT || 'reelsfolio-comments'}:${ip}`)).slice(0, 32);
+    const recent = await env.ANALYTICS.prepare(`
+        SELECT SUM(created_at > ?) AS minute, COUNT(*) AS day,
+               SUM(video_id = ? AND text = ?) AS repeats
+        FROM comments WHERE ip_hash = ? AND created_at > ?
+    `).bind(now - 60000, videoId, text, ipHash, now - 86400000).first();
+    if (Number(recent?.repeats) > 0) return json({ error: 'repeat', message: 'You already said that.' }, 409, headers);
+    if (Number(recent?.minute) >= COMMENT_PER_MINUTE || Number(recent?.day) >= COMMENT_PER_DAY) {
+        return json({ error: 'slow_down', message: 'That is a lot of comments. Try again in a bit.' }, 429, headers);
+    }
+
+    const row = await env.ANALYTICS.prepare(`
+        INSERT INTO comments (video_id, text, name, visitor_id, avatar_seed, ip_hash, created_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        RETURNING id, video_id, text, name, avatar_seed, created_at
+    `).bind(videoId, text, name || null, visitorId || null, seed, ipHash, now).first();
+    commentsMemo = { value: null, at: 0 };
+    return json({ comment: publicComment(row) }, 200, headers);
+}
+
+async function handleCommentList(env, headers) {
+    await ensureCommentsTable(env);
+    const result = await env.ANALYTICS.prepare(`
+        SELECT id, video_id AS videoId, text, name, visitor_id AS visitorId, created_at AS time, status
+        FROM comments ORDER BY created_at DESC, id DESC LIMIT 500
+    `).all();
+    return json({ comments: result.results || [] }, 200, headers);
+}
+
+async function handleCommentStatus(id, request, env, headers) {
+    let body;
+    try { body = await readJson(request); } catch (_) { body = null; }
+    const status = body && body.status;
+    if (status !== 'visible' && status !== 'hidden') return json({ error: 'status must be visible or hidden' }, 400, headers);
+    await ensureCommentsTable(env);
+    const row = await env.ANALYTICS.prepare('UPDATE comments SET status = ? WHERE id = ? RETURNING id, status')
+        .bind(status, id).first();
+    if (!row) return json({ error: 'Not found' }, 404, headers);
+    commentsMemo = { value: null, at: 0 };
+    return json(row, 200, headers);
+}
 
 function json(data, status, headers) {
     return new Response(JSON.stringify(data), { status, headers });

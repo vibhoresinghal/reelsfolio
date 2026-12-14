@@ -1,0 +1,91 @@
+/* Visitor comments beside each reel (desktop). Read with comments.js. */
+/* Visitor comments: the same pill, a different voice. */
+/* The visitor pills join the column's own flow, so they stack with the notes. */
+.vc-visitors { display: contents; }
+.vc-visitors:empty { display: none; }
+
+/* The whole column scrolls once it outgrows its space. Pills reaching the top stay there and pile into a
+   deck: each one the next pill slides over steps back, a little smaller and a few pixels higher, so the
+   pile shows as slivers. The bottom edge does the same, mirrored, for the newer pills below.
+   A column that fits stays centred where it always was. One that doesn't (vc-tall) runs from the reel's
+   top edge down to just above the docked composer, so it uses all the room beside the reel. */
+@media (min-width: 1025px) {
+    .video-section:not(.landscape-mode) .content-info-right.vc-scroll {
+        overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+        padding: 30px 14px; margin: -30px -14px; box-sizing: content-box; }
+    .content-info-right.vc-scroll::-webkit-scrollbar { display: none; }
+    .video-section:not(.landscape-mode) .content-info-right.vc-scroll.vc-tall {
+        top: calc(50% - var(--desktop-reel-width) * 8 / 9);
+        max-height: calc(var(--desktop-reel-width) * 16 / 9 - 112px);
+        transform: translateX(50px); }
+    .video-section.active:not(.landscape-mode) .content-info-right.vc-scroll.vc-tall { transform: none; }
+    .video-section:not(.landscape-mode) .content-info-right.vc-scroll .comment-pill { position: sticky; top: 0; bottom: 0; }
+}
+.content-info-right.vc-scroll .comment-pill { flex-shrink: 0; will-change: scale, translate, opacity, clip-path; }
+/* A pill in the pile hides its words; only its top edge shows, as a sliver above the front pill. */
+.content-info-right.vc-scroll .comment-pill > * { opacity: var(--vc-content, 1); }
+.comment-pill.vc-visitor { align-items: flex-start; flex-shrink: 0; }
+.vc-visitor .comment-icon { overflow: hidden; padding: 0; font: 600 12px/1 Inter, system-ui, sans-serif; color: rgba(255, 255, 255, 0.82);
+    background: rgba(255, 255, 255, 0.1); }
+.vc-visitor-body { display: flex; flex-direction: column; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.vc-visitor-meta { font-size: 11px; line-height: 1.2; color: rgba(255, 255, 255, 0.42); }
+.comment-pill.vc-new { animation: vc-arrive 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both, subtleFloat 6s ease-in-out 0.5s infinite; }
+@keyframes vc-arrive { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
+
+/* The composer, as drawn on the design canvas: a capsule a step lighter than the reel colour, lit from inside
+   by soft deep shadows rather than pressed in like the notes, with a hairline edge. Alone at the foot of the
+   reel its fill and glow keep only a hint of the reel's hue, so it stays quiet. Each colour is taken from
+   the reel's own (--active-bg-color), so it follows every reel. */
+.comment-pill.vc-composer { animation: none; cursor: text; flex-shrink: 0; align-items: flex-start;
+    padding: 12px 14px; border-radius: 71px;
+    background: oklch(from var(--active-bg-color) calc(l + 0.03) calc(c + 0.006) h);
+    border: 0.5px solid oklch(from var(--active-bg-color) 0.8 0.04 h / 0.06);
+    box-shadow: inset 0 -2px 27px oklch(from var(--active-bg-color) calc(l - 0.03) c h),
+        inset 0 2px 29px rgba(0, 0, 0, 0.3), inset 0 -1px 0 rgba(255, 255, 255, 0.06); }
+.comment-pill.vc-composer::before { display: none; }
+/* Open, it grows to two rows: a capsule's ends would turn into half-ovals, so it takes the notes' corners. */
+.comment-pill.vc-composer.is-open { border-radius: 22px; }
+.comment-pill.vc-composer textarea::placeholder { color: oklch(from var(--active-bg-color) 0.8 0.04 h / 0.6); }
+.vc-composer .comment-icon { background: oklch(from var(--active-bg-color) 0.42 0.05 h); color: rgba(255, 255, 255, 0.7); }
+.vc-composer .comment-icon svg { width: 16px; height: 16px; }
+.vc-composer-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }
+.vc-composer textarea, .vc-composer input { width: 100%; border: 0; outline: none; background: none; padding: 0;
+    color: rgba(255, 255, 255, 0.9); font: inherit; line-height: 1.45; resize: none; }
+.vc-composer textarea::placeholder, .vc-composer input::placeholder { color: rgba(255, 255, 255, 0.4); }
+.vc-composer textarea { display: block; height: 1.45em; max-height: 6em; overflow-y: auto; scrollbar-width: none; }
+.vc-composer-extra { display: none; align-items: center; gap: 8px; }
+.vc-composer.is-open .vc-composer-extra { display: flex; }
+.vc-composer.is-open { padding-bottom: 10px; }
+.vc-composer input { font-size: 12px; flex: 1; min-width: 0; }
+.vc-composer-count { font-size: 11px; color: rgba(255, 255, 255, 0.35); white-space: nowrap; }
+.vc-composer-count.is-note { color: rgba(255, 255, 255, 0.62); }
+/* A field only bots fill in. */
+.vc-composer .vc-website { position: absolute; left: -9999px; width: 1px; height: 1px; opacity: 0; }
+/* Posted, waiting for the worker to say yes. */
+.comment-pill.vc-sending { opacity: 0.55; }
+.vc-composer-send { flex: 0 0 30px; height: 30px; border: 0; border-radius: 50%; cursor: pointer; display: grid; place-items: center;
+    color: rgba(255, 255, 255, 0.9); background: linear-gradient(180deg, color-mix(in srgb, var(--active-bg-color) 36%, #3a322c), color-mix(in srgb, var(--active-bg-color) 70%, #100c0a));
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), 0 0 0 1px rgba(0, 0, 0, 0.28), 0 3px 6px rgba(0, 0, 0, 0.3);
+    transition: opacity 0.2s ease, transform 0.15s ease; }
+.vc-composer-send:disabled { opacity: 0.35; cursor: default; }
+.vc-composer-send:not(:disabled):active { transform: translate(1px, 2px) scale(0.95); }
+.vc-composer-send svg { width: 14px; height: 14px; }
+.vc-composer-send:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+
+.video-section.landscape-mode .vc-dock, .video-section.landscape-mode .vc-visitors { display: none; }
+
+/* The composer docks at the foot of the reel, like a comment bar, in line with the reel's bottom edge.
+   The reel is centred in its section and is 16/9 as tall as it is wide. */
+.vc-dock { position: absolute; z-index: 10; display: none;
+    left: calc(50% + var(--desktop-reel-width) / 2 + var(--reel-comment-gap)); width: var(--reel-side-width);
+    top: calc(50% + var(--desktop-reel-width) * 8 / 9); transform: translateY(-100%) translateX(50px);
+    opacity: 0; transition: all 0.6s ease-out 0.4s; }
+@media (min-width: 1025px) { .video-section:not(.landscape-mode) .vc-dock { display: block; } }
+.video-section.active .vc-dock { opacity: 1; transform: translateY(-100%); }
+.vc-dock .comment-pill.vc-composer { max-width: 320px; font-size: clamp(13px, 0.8vw, 15px); line-height: 1.45; }
+body.desktop-fullscreen-mode .vc-dock { opacity: 0 !important; visibility: hidden !important; }
+body.desktop-immersive-mode .video-section.active .vc-dock:not(:focus-within) { opacity: 0.12 !important;
+    transition: opacity 1.4s cubic-bezier(0.4, 0, 0.2, 1) !important; }
+
+/* Desktop only for now: phones and tablets show the notes as before, with no visitor comments or composer. */
+@media (max-width: 1024px) { .vc-visitors, .vc-dock { display: none !important; } }

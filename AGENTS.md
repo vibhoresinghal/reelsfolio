@@ -56,10 +56,24 @@ Keep these when changing the page:
   report its connection, so it always gets the normal behaviour.
 - Videos have no `src` until they are needed; `data-src` carries the address.
 
+## Visitor comments
+
+- `comments.js` and `comments.css` put visitors' comments in the pill column beside each reel, with a composer
+  docked at the reel's foot. Desktop only. Avatars are 22 coolshapes outlines (MIT, credited in the file) drawn
+  in the page's dither, picked by name or by the visitor's analytics id.
+- The worker (`cloudflare-worker.js`) keeps them in D1, table `comments`. `GET /comments/all` serves every reel's
+  visible comments in one request; `POST /comments` posts one, live at once. The worker caps length, refuses
+  links and repeats, allows three a minute and twenty a day per address (kept only as a salted hash; set the
+  `COMMENT_SALT` secret to change the salt), and quietly drops posts that fill the hidden `website` field.
+- The dashboard's Comments tab lists them all and can hide or show one (`/analytics/comments`, token needed).
+- To try it against a worker running on this machine, set localStorage `reelfolio.worker` to its address on
+  the local page; the comments script and the dashboard both use it there, and nowhere else.
+
 ## Checks
 
-- Tests: `for f in tests/*.cjs; do node "$f"; done`. All ten files should pass.
-  `tests/analytics-worker.test.cjs` needs Python 3 for its SQLite checks.
+- Tests: `for f in tests/*.cjs; do node "$f"; done`. All eleven files should pass.
+  `tests/analytics-worker.test.cjs` needs Python 3 for its SQLite checks; `tests/comments-worker.test.cjs`
+  uses Node's built-in SQLite (Node 22.5 or later).
 - Look at the page: `python3 -m http.server 8765 --bind 127.0.0.1`, then open
   http://127.0.0.1:8765. This server does not compress files, so throttled timings
   read slower than the live site.

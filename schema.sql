@@ -39,3 +39,19 @@ CREATE TABLE IF NOT EXISTS likes (
   video_id TEXT PRIMARY KEY,
   count INTEGER NOT NULL DEFAULT 0
 );
+
+-- Visitor comments: live as soon as they are posted; status 'hidden' takes one down.
+CREATE TABLE IF NOT EXISTS comments (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  video_id TEXT NOT NULL,
+  text TEXT NOT NULL,
+  name TEXT,
+  visitor_id TEXT,
+  avatar_seed TEXT,
+  ip_hash TEXT,
+  created_at INTEGER NOT NULL,
+  status TEXT NOT NULL DEFAULT 'visible'
+);
+
+CREATE INDEX IF NOT EXISTS idx_comments_video ON comments(video_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_comments_ip ON comments(ip_hash, created_at);

@@ -1,0 +1,330 @@
+/* Visitor comments beside each reel (desktop only, like the pill column they join).
+   Comments live in the ReelsFolio worker (cloudflare-worker.js, table `comments`): every reel's comments come in
+   one request, and a new one goes live as soon as it is posted. The dashboard can hide one afterwards.
+   Styles are in comments.css. */
+(() => {
+    'use strict';
+    // On this machine only, localStorage 'reelfolio.worker' can point at a worker running locally.
+    const LOCAL = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
+    const WORKER = (LOCAL && (() => { try { return localStorage.getItem('reelfolio.worker'); } catch (_) { return null; } })())
+        || 'https://reelsfolio-likes.vibhoresinghal.workers.dev';
+    const NAME_KEY = 'reelfolio.comments.name';
+    const MINE_KEY = 'reelfolio.comments.mine';
+    const MAX = 160, NAME_MAX = 24;
+
+    // The analytics visitor id, so a comment joins that visitor's story in the dashboard and keeps one avatar.
+    function visitorId() {
+        try {
+            let id = localStorage.getItem('rf_vid');
+            if (!id) {
+                id = (crypto.randomUUID && crypto.randomUUID()) || `v-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+                localStorage.setItem('rf_vid', id);
+            }
+            return id;
+        } catch (_) { return ''; }
+    }
+    // Comments this browser posted in the last ten minutes: shown even if the list it fetched was cached from before.
+    const mine = () => { try { return (JSON.parse(localStorage.getItem(MINE_KEY)) || []).filter(c => Date.now() - c.time < 600000); } catch (_) { return []; } };
+    const remember = comment => { try { localStorage.setItem(MINE_KEY, JSON.stringify([...mine(), comment].slice(-20))); } catch (_) { /* optional */ } };
+
+    const send = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
+    const plus = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+
+    function ago(time) {
+        const s = Math.max(0, (Date.now() - time) / 1000);
+        if (s < 60) return 'just now';
+        if (s < 3600) return Math.floor(s / 60) + 'm ago';
+        if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+        return Math.floor(s / 86400) + 'd ago';
+    }
+
+    // Avatars: one of 22 shapes from coolshapes, filled with a two-colour gradient drawn in the page's own dither.
+    // The visitor's name picks it (or, unnamed, a seed the worker makes from their visitor id), so the same person
+    // keeps the same badge. Colours are the muted ones of the notes' icons.
+    const PALETTE = ['#476e91', '#927039', '#427b69', '#a5536c', '#80629b', '#537b89', '#b45a67', '#6f7f45'];
+    function hash(text) {
+        let h = 2166136261;
+        for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 16777619); }
+        return h >>> 0;
+    }
+    function rng(seed) {
+        let a = seed || 1;
+        return () => { a = Math.imul(a ^ (a >>> 15), a | 1); a ^= a + Math.imul(a ^ (a >>> 7), a | 61); return ((a ^ (a >>> 14)) >>> 0) / 4294967296; };
+    }
+    const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+    // Shape outlines from coolshapes (https://coolshap.es, MIT License, Copyright (c) 2024 Coolshapes), in their
+    // 200 by 200 box. Only the outlines are used; the fill is ours.
+    const COOLSHAPES = {"ellipse-1":[["M0 100C0 44.772 44.772 0 100 0s100 44.772 100 100-44.772 100-100 100S0 155.228 0 100z","evenodd"]],"ellipse-2":[["M100 72c-15.464 0-28 12.536-28 28s12.536 28 28 28 28-12.536 28-28-12.536-28-28-28zM0 100C0 44.772 44.772 0 100 0s100 44.772 100 100-44.772 100-100 100S0 155.228 0 100z","evenodd"]],"ellipse-4":[["M149.999 50c0 27.614-22.386 50-50 50s-50-22.386-50-50 22.386-50 50-50 50 22.386 50 50zM149.999 150c0 27.615-22.386 50-50 50s-50-22.385-50-50c0-27.614 22.386-50 50-50s50 22.386 50 50z","nonzero"],["M0 200.001a50 50 0 000-100v100zM200 200.001a49.997 49.997 0 01-50-50 49.997 49.997 0 0150-50v100zM0 100.001A50 50 0 000 0v100.001z","nonzero"],["M200 100.001A50 50 0 11200 0v100.001z","nonzero"]],"ellipse-8":[["M139 39c0 21.54-17.461 39-39 39-21.54 0-39-17.46-39-39S78.46 0 100 0c21.539 0 39 17.46 39 39zM139 161c0 21.539-17.461 39-39 39-21.54 0-39-17.461-39-39s17.46-39 39-39c21.539 0 39 17.461 39 39zM161 139c-21.539 0-39-17.461-39-39 0-21.54 17.461-39 39-39s39 17.46 39 39c0 21.539-17.461 39-39 39zM39 139c-21.54 0-39-17.461-39-39 0-21.54 17.46-39 39-39s39 17.46 39 39c0 21.539-17.46 39-39 39z","nonzero"]],"ellipse-9":[["M199.98 102H.02a100.017 100.017 0 003.393 24h193.174a100.028 100.028 0 003.393-24zM195.422 130H4.578a99.448 99.448 0 008.8 20h173.244a99.45 99.45 0 008.8-20zM184.181 154H15.819a100.474 100.474 0 0012.767 16h142.828a100.431 100.431 0 0012.767-16zM167.262 174H32.738a100.267 100.267 0 0019.724 14h95.076a100.289 100.289 0 0019.724-14zM139.257 192H60.743c12.052 5.15 25.322 8 39.257 8 13.935 0 27.205-2.85 39.257-8zM199.98 98H.02a99.753 99.753 0 015.553-31h188.854a99.723 99.723 0 015.553 31zM192.932 63C178.223 26.087 142.158 0 100 0S21.777 26.087 7.068 63h185.864z","nonzero"]],"ellipse-12":[["M100 150c27.614 0 50-22.386 50-50s-22.386-50-50-50-50 22.386-50 50 22.386 50 50 50zm0 50c55.228 0 100-44.772 100-100S155.228 0 100 0 0 44.772 0 100s44.772 100 100 100z","evenodd"]],"flower-3":[["M200 50c0-27.614-22.386-50-50-50s-50 22.386-50 50c0-27.614-22.386-50-50-50S0 22.386 0 50s22.386 50 50 50c-27.614 0-50 22.386-50 50s22.386 50 50 50 50-22.386 50-50c0 27.614 22.386 50 50 50s50-22.386 50-50c0-27.608-22.375-49.989-49.98-50C177.625 99.99 200 77.608 200 50z","nonzero"]],"flower-5":[["M140.395 59.605C175.502 64.644 200 77.28 200 100c0 22.72-24.498 35.356-59.605 40.395C135.356 175.502 122.72 200 100 200c-22.72 0-35.356-24.498-40.395-59.605C24.498 135.356 0 122.72 0 100c0-22.72 24.498-35.356 59.605-40.395C64.644 24.498 77.28 0 100 0c22.72 0 35.356 24.498 40.395 59.605z","nonzero"]],"flower-7":[["M100 0C86.193 0 75 11.193 75 25v14.29l-9.967-9.968c-9.763-9.763-25.592-9.763-35.355 0-9.763 9.763-9.763 25.593 0 35.356L40 75H25C11.193 75 0 86.193 0 100s11.193 25 25 25h14l-9.744 9.744c-9.763 9.763-9.763 25.592 0 35.355 9.763 9.763 25.593 9.763 35.356 0L75 159.711V175c0 13.807 11.193 25 25 25s25-11.193 25-25v-15l10.744 10.744c9.763 9.763 25.592 9.763 35.355 0 9.763-9.763 9.763-25.593 0-35.356L160.711 125H175c13.807 0 25-11.193 25-25s-11.193-25-25-25h-15.289l10.967-10.967c9.763-9.763 9.763-25.592 0-35.355-9.763-9.763-25.593-9.763-35.356 0L125 39V25c0-13.807-11.193-25-25-25z","nonzero"]],"flower-8":[["M180 40c0-22.091-35.817-40-80-40S20 17.909 20 40c0 11.947 10.475 22.67 27.084 30C30.474 77.33 20 88.053 20 100s10.475 22.671 27.084 30C30.474 137.329 20 148.053 20 160c0 22.091 35.817 40 80 40s80-17.909 80-40c0-11.947-10.475-22.671-27.084-30C169.525 122.671 180 111.947 180 100s-10.475-22.67-27.084-30C169.525 62.67 180 51.947 180 40z","nonzero"]],"flower-9":[["M50 0C22.386 0 0 22.386 0 50s22.386 50 50 50c-27.614 0-50 22.386-50 50s22.386 50 50 50h100c27.614 0 50-22.386 50-50s-22.386-50-50-50c27.614 0 50-22.386 50-50S177.614 0 150 0H50z","nonzero"]],"flower-12":[["M80.319 32.5C76.102 17.5 81.824 0 99.999 0c18.177 0 23.899 17.5 19.682 32.5-3.115 11.077-11.595 37.15-15.818 50.03-.483 1.474.471 3.022 1.902 3.618 1.431.596 3.155.152 3.855-1.23 6.122-12.094 18.562-36.53 24.193-46.564 7.625-13.589 24.045-21.917 36.897-9.065 12.853 12.853 4.525 29.273-9.064 36.898-10.035 5.63-34.47 18.071-46.563 24.193-1.383.7-1.827 2.424-1.231 3.855.596 1.431 2.144 2.385 3.617 1.902 12.881-4.223 38.954-12.704 50.031-15.818 15-4.217 32.5 1.505 32.5 19.68 0 18.177-17.5 23.899-32.5 19.682-11.077-3.115-37.15-11.595-50.031-15.818-1.473-.483-3.021.471-3.617 1.902-.596 1.431-.152 3.155 1.231 3.855 12.093 6.122 36.528 18.563 46.563 24.193 13.589 7.625 21.917 24.045 9.065 36.898-12.853 12.852-29.274 4.524-36.898-9.065-5.63-10.035-18.071-34.47-24.193-46.563-.7-1.383-2.424-1.827-3.855-1.231-1.431.596-2.385 2.144-1.902 3.617 4.223 12.881 12.704 38.954 15.818 50.031 4.217 15-1.505 32.5-19.681 32.5-18.176 0-23.898-17.5-19.681-32.5 3.114-11.077 11.595-37.15 15.818-50.031.483-1.473-.47-3.021-1.902-3.617-1.43-.596-3.155-.152-3.855 1.231-6.122 12.093-18.562 36.528-24.193 46.563-7.624 13.589-24.045 21.917-36.897 9.065-12.853-12.853-4.525-29.273 9.064-36.898 10.035-5.63 34.47-18.071 46.563-24.193 1.383-.7 1.827-2.424 1.23-3.855-.595-1.431-2.143-2.385-3.616-1.902-12.88 4.223-38.954 12.704-50.031 15.818C17.5 123.898 0 118.176 0 100c0-18.176 17.5-23.898 32.5-19.681 11.077 3.114 37.15 11.595 50.03 15.818 1.474.483 3.022-.47 3.618-1.902.596-1.43.153-3.155-1.23-3.855-12.094-6.122-36.53-18.563-46.564-24.193-13.589-7.625-21.917-24.045-9.065-36.898 12.853-12.852 29.274-4.524 36.898 9.065 5.63 10.035 18.071 34.47 24.193 46.563.7 1.383 2.424 1.827 3.855 1.23 1.431-.595 2.385-2.143 1.902-3.616C91.914 69.65 83.433 43.577 80.319 32.5z","nonzero"]],"misc-1":[["M50 100c27.614 0 50-22.386 50-50 0 27.608 22.375 49.99 49.98 50-27.605.011-49.98 22.392-49.98 50 0-27.614-22.386-50-50-50S0 122.386 0 150v50h50c27.614 0 50-22.386 50-50 0 27.614 22.386 50 50 50h50v-50c0-27.608-22.375-49.989-49.98-50C177.625 99.99 200 77.608 200 50V0h-50c-27.614 0-50 22.386-50 50 0-27.614-22.386-50-50-50H0v50c0 27.614 22.386 50 50 50z","nonzero"]],"moon-1":[["M65 3c0-1.657-1.344-3.007-2.999-2.93a65 65 0 000 129.861C63.656 130.007 65 128.657 65 127V3zM197 65c1.657 0 3.007-1.344 2.931-2.999a64.989 64.989 0 00-18.969-42.963 64.995 64.995 0 00-70.836-14.09 64.992 64.992 0 00-35.178 35.178A64.998 64.998 0 0070.069 62C69.993 63.656 71.343 65 73 65h124zM135 197c0 1.657 1.344 3.007 2.999 2.931a64.983 64.983 0 0021.875-4.879 64.983 64.983 0 0035.178-35.178 64.989 64.989 0 000-49.748 64.98 64.98 0 00-35.178-35.178 64.993 64.993 0 00-21.875-4.879C136.344 69.993 135 71.343 135 73v124zM3 135c-1.657 0-3.007 1.344-2.93 2.999a64.994 64.994 0 0018.968 42.963A64.987 64.987 0 0065 200a64.992 64.992 0 0045.962-19.038 64.983 64.983 0 0014.09-21.088 64.983 64.983 0 004.879-21.875c.076-1.655-1.274-2.999-2.931-2.999H3z","nonzero"]],"polygon-3":[["M130.537 0a26.002 26.002 0 0118.395 7.598l43.372 43.285a26.004 26.004 0 017.634 18.379l.062 61.275a26 26 0 01-7.598 18.395l-43.285 43.372a26.002 26.002 0 01-18.379 7.634L69.463 200a26.001 26.001 0 01-18.395-7.598L7.696 149.117a26 26 0 01-7.634-18.379L0 69.463a26.003 26.003 0 017.598-18.395L50.883 7.696A26.003 26.003 0 0169.262.062L130.537 0z","nonzero"]],"polygon-5":[["M83.997 8.23a27.096 27.096 0 0132.006 0l72.752 53.16c9.56 6.986 13.561 19.378 9.907 30.687l-27.777 85.977C167.235 189.352 156.776 197 144.976 197H55.024c-11.8 0-22.259-7.648-25.91-18.946L1.339 92.077c-3.654-11.31.347-23.701 9.907-30.687L83.996 8.23z","nonzero"]],"polygon-8":[["M100.397 0l87 50v100l-87 50-87-50V50l87-50z","nonzero"]],"rectangle-3":[["M100 0l100 100-100 100.001L0 100 100 0z","nonzero"]],"rectangle-6":[["M150 0v50H50V0h100zM50 150V50H0v100h50zM150 150V50h50v100h-50zM150 150H50v50h100v-50z","nonzero"]],"rectangle-8":[["M150 50H50v100h100V50zM0 0v200h200V0H0z","evenodd"]],"star-1":[["M200 100C200 44.772 155.228 0 100 0S0 44.772 0 100s44.772 100 100 100 100-44.772 100-100zm-85.203-14.798c8.22 8.22 20.701 9.967 45.664 13.462L170 100l-9.539 1.335c-24.963 3.495-37.444 5.242-45.664 13.462-8.219 8.22-9.967 20.701-13.462 45.664L100 170l-1.335-9.539c-3.495-24.963-5.243-37.444-13.462-45.664-8.22-8.22-20.701-9.967-45.664-13.462L30 100l9.539-1.336c24.963-3.495 37.444-5.242 45.664-13.462 8.22-8.22 9.967-20.7 13.462-45.663L100 30l1.335 9.538c3.495 24.963 5.243 37.445 13.462 45.664z","evenodd"]],"star-10":[["M91.317 6.8l.028-.098c2.483-8.71 14.826-8.71 17.31 0l.027.098.083.293a122 122 0 0084.142 84.142l.293.082.098.028c8.709 2.484 8.709 14.826 0 17.31a5.593 5.593 0 01-.098.028l-.293.082c-40.751 11.541-72.602 43.391-84.142 84.142l-.083.293-.027.098c-2.484 8.709-14.827 8.709-17.31 0a21.647 21.647 0 01-.028-.098l-.082-.293a122.002 122.002 0 00-84.143-84.142l-.292-.082-.098-.028c-8.71-2.484-8.71-14.826 0-17.31l.098-.028.292-.082A122 122 0 0091.235 7.093l.082-.293z","nonzero"]]};
+    const shapeCache = {};
+    function shapeMask(name, N) {
+        const key = name + N;
+        if (shapeCache[key]) return shapeCache[key];
+        const ctx = document.createElement('canvas').getContext('2d');
+        const paths = COOLSHAPES[name].map(([d, rule]) => [new Path2D(d), rule]);
+        const mask = [], M = 0.84, pad = 100 * (1 - M);              // the shape spans 84% of the badge
+        for (let j = 0; j < N; j++) { mask[j] = []; for (let i = 0; i < N; i++) {
+            const x = (((i + 0.5) / N) * 200 - pad) / M, y = (((j + 0.5) / N) * 200 - pad) / M;
+            mask[j][i] = paths.some(([path, rule]) => ctx.isPointInPath(path, x, y, rule));
+        } }
+        return (shapeCache[key] = mask);
+    }
+    function ditherShape(name, A, B, gx, gy) {
+        const N = 20, cell = 32 / N, mask = shapeMask(name, N);
+        let a = '', b = '';
+        for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+            if (!mask[j][i]) continue;
+            const x = ((i + 0.5) / N) * 2 - 1, y = ((j + 0.5) / N) * 2 - 1;
+            const t = Math.min(1, Math.max(0, 0.5 + 0.5 * (x * gx + y * gy)));
+            const dot = `<rect x="${(i * cell + 0.15).toFixed(2)}" y="${(j * cell + 0.15).toFixed(2)}" width="${(cell - 0.3).toFixed(2)}" height="${(cell - 0.3).toFixed(2)}"/>`;
+            if (t > (BAYER[(j % 4) * 4 + (i % 4)] + 0.5) / 16) b += dot; else a += dot;
+        }
+        return `<g fill="${A}">${a}</g><g fill="${B}">${b}</g>`;
+    }
+    function avatar(seedText) {
+        const h = hash(seedText), r = rng(h);
+        const pick = () => PALETTE[Math.floor(r() * PALETTE.length)];
+        const names = Object.keys(COOLSHAPES);
+        const A = pick(); let B = pick(); if (B === A) B = PALETTE[(PALETTE.indexOf(A) + 3) % PALETTE.length];
+        const ga = r() * Math.PI * 2;
+        return `<svg viewBox="0 0 32 32" aria-hidden="true" style="width:100%;height:100%;display:block;border-radius:50%"><rect width="32" height="32" fill="#1b1d22"/>${ditherShape(names[h % names.length], A, B, Math.cos(ga), Math.sin(ga))}</svg>`;
+    }
+    const seedFor = comment => comment.name ? comment.name.trim().toLowerCase() : `v-${comment.seed || comment.id}`;
+
+    function visitorPill(comment, fresh) {
+        const pill = document.createElement('div');
+        pill.className = 'comment-pill vc-visitor' + (fresh ? ' vc-new' : '');
+        if (comment.id) pill.dataset.commentId = comment.id;
+        const icon = document.createElement('div');
+        icon.className = 'comment-icon';
+        icon.innerHTML = avatar(seedFor(comment));
+        const body = document.createElement('div');
+        body.className = 'vc-visitor-body';
+        const meta = document.createElement('span');
+        meta.className = 'vc-visitor-meta';
+        meta.dataset.name = comment.name || 'Visitor';
+        meta.dataset.time = comment.time;
+        meta.textContent = `${meta.dataset.name} · ${ago(comment.time)}`;
+        const text = document.createElement('span');
+        text.textContent = comment.text;
+        body.append(meta, text);
+        pill.append(icon, body);
+        return pill;
+    }
+
+    // Pills at the top pile into a deck, the way notification stacks and toast libraries (Sonner, iOS) do it:
+    // the front pill shows whole, at most two sit behind it, each a step smaller and a few pixels higher, cut to
+    // the front pill's height with its words hidden, so only a clean sliver of each shows. Anything deeper fades.
+    // Worked out from layout positions, not on-screen boxes, so the steps don't feed back.
+    // A thread opens at the top, with the notes in view; the pile at the bottom shows there is more below.
+    const STEP_UP = 9, STEP_SCALE = 0.06, BEHIND = 2, FADE_STEP = 0.3;
+    function edgeEffect(column) {
+        // Tall or centred: the centred column may be as tall as keeps its top level with the reel's top.
+        const section = column.closest('.video-section'), frame = section?.querySelector('.video-frame');
+        if (frame && innerWidth >= 1025) {
+            const cs0 = getComputedStyle(column);
+            const content = column.scrollHeight - (parseFloat(cs0.paddingTop) || 0) - (parseFloat(cs0.paddingBottom) || 0);
+            column.classList.toggle('vc-tall', content > frame.offsetHeight - section.clientHeight * 0.2 - 20);
+        }
+        const pills = [...column.querySelectorAll('.comment-pill')];
+        const scrolls = column.scrollHeight > column.clientHeight + 1;
+        const cs = getComputedStyle(column);
+        const padTop = parseFloat(cs.paddingTop) || 0, padBottom = parseFloat(cs.paddingBottom) || 0;
+        const stickAt = column.scrollTop + padTop;                                  // where the top pile sits
+        const floor = column.scrollTop + column.clientHeight - padBottom;           // where the bottom pile sits
+        // Natural positions from heights and the gap (offsetTop of a stuck pill reports where it is stuck).
+        const gap = parseFloat(cs.rowGap) || 0;
+        let y = padTop;
+        const pos = pills.map(p => {
+            const at = y, h = p.offsetHeight; y += h + gap;
+            const atTop = at <= stickAt, atBottom = !atTop && at + h > floor;
+            return { natural: at, height: h, atTop, atBottom,
+                top: atTop ? stickAt : atBottom ? floor - h : at };
+        });
+        // How far its neighbour has slid over each pill (0 to 1): the next one over a pill in the top pile, the one
+        // before over a pill in the bottom pile. A covered pill is cut towards its neighbour's height, so nothing of
+        // it hangs out past the front pill, only a sliver at the outer edge.
+        const n = pos.length;
+        const coverTop = pos.map((me, i) => (i + 1 < n && me.atTop)
+            ? Math.min(1, Math.max(0, (me.top + me.height - pos[i + 1].top) / me.height)) : 0);
+        const coverBottom = pos.map((me, i) => (i > 0 && me.atBottom)
+            ? Math.min(1, Math.max(0, (pos[i - 1].top + pos[i - 1].height - me.top) / me.height)) : 0);
+        const shownTop = pos.map(me => me.height), shownBottom = pos.map(me => me.height);
+        for (let i = n - 2; i >= 0; i--) shownTop[i] = pos[i].height + (shownTop[i + 1] - pos[i].height) * coverTop[i];
+        for (let i = 1; i < n; i++) shownBottom[i] = pos[i].height + (shownBottom[i - 1] - pos[i].height) * coverBottom[i];
+        // Paint order: the bottom pile's front pill sits over the ones behind it, and under a pill sliding onto it.
+        const firstBottom = pos.findIndex(p => p.atBottom);
+
+        pills.forEach((pill, i) => {
+            const reset = () => { pill.style.scale = ''; pill.style.translate = ''; pill.style.opacity = '';
+                pill.style.animation = ''; pill.style.pointerEvents = ''; pill.style.clipPath = '';
+                pill.style.zIndex = ''; pill.style.removeProperty('--vc-content'); };
+            if (!scrolls) return reset();
+            const me = pos[i];
+            pill.style.zIndex = String(firstBottom < 0 || i < firstBottom ? 100 + i : 100 + 2 * firstBottom - i - 2);
+            let depth = 0, fromTop = true;
+            for (let j = i; j < n - 1 && coverTop[j] > 0; j++) depth += coverTop[j];
+            if (!depth) { fromTop = false; for (let j = i; j > 0 && coverBottom[j] > 0; j--) depth += coverBottom[j]; }
+            if (!depth) {
+                const z = pill.style.zIndex; reset(); pill.style.zIndex = z; return;
+            }
+            const k = Math.min(depth, BEHIND);
+            const cut = Math.max(0, me.height - (fromTop ? shownTop[i] : shownBottom[i]));
+            const radius = getComputedStyle(pill).borderTopLeftRadius;
+            pill.style.transformOrigin = fromTop ? '50% 0%' : '50% 100%';
+            pill.style.translate = `0 ${(fromTop ? -1 : 1) * k * STEP_UP}px`;
+            pill.style.scale = String(1 - k * STEP_SCALE);
+            pill.style.clipPath = fromTop ? `inset(0 0 ${cut}px 0 round ${radius})` : `inset(${cut}px 0 0 0 round ${radius})`;
+            pill.style.setProperty('--vc-content', String(Math.max(0, 1 - depth * 1.5)));
+            // Each step back is fainter: about 70% one behind, 40% two behind, then gone.
+            pill.style.opacity = String(Math.max(0, (1 - k * FADE_STEP) * (1 - Math.max(0, depth - BEHIND))));
+            pill.style.animation = 'none';
+            pill.style.pointerEvents = 'none';
+        });
+    }
+
+    const threads = new Map();   // video id → { list, sync, shown: Set of comment ids }
+    let fetched = null;
+
+    function fill(id) {
+        const thread = threads.get(id);
+        if (!thread || !fetched) return;
+        const comments = [...(fetched[id] || []), ...mine().filter(c => c.videoId === id)];
+        comments.sort((a, b) => a.time - b.time).forEach(comment => {
+            if (thread.shown.has(comment.id)) return;
+            thread.shown.add(comment.id);
+            thread.list.appendChild(visitorPill(comment, false));
+        });
+        thread.sync();
+        setTimeout(thread.sync, 400);
+    }
+
+    function attach(section) {
+        const column = section.querySelector('.content-info-right');
+        const id = section.dataset.videoId || section.querySelector('video')?.id;
+        if (!column || !id || section.querySelector('.vc-composer')) return;
+
+        const list = document.createElement('div');
+        list.className = 'vc-visitors';
+
+        column.classList.add('vc-scroll');
+        let frame = 0;
+        const sync = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => edgeEffect(column)); };
+        threads.set(id, { list, sync, shown: new Set() });
+        column.addEventListener('scroll', sync, { passive: true });
+        window.addEventListener('resize', sync);
+        // Scrolling the column is reading comments, not moving to the next reel, until it reaches an end.
+        column.addEventListener('wheel', event => {
+            const atTop = column.scrollTop <= 0, atEnd = column.scrollTop + column.clientHeight >= column.scrollHeight - 1;
+            if (column.scrollHeight > column.clientHeight && !(event.deltaY < 0 && atTop) && !(event.deltaY > 0 && atEnd)) event.stopPropagation();
+        }, { passive: true });
+
+        const composer = document.createElement('div');
+        composer.className = 'comment-pill vc-composer';
+        composer.innerHTML = `<div class="comment-icon">${plus}</div>
+            <div class="vc-composer-body">
+                <textarea rows="1" maxlength="${MAX}" placeholder="Add a comment" aria-label="Add a comment"></textarea>
+                <div class="vc-composer-extra">
+                    <input type="text" maxlength="${NAME_MAX}" placeholder="Your name (optional)" aria-label="Your name" autocomplete="nickname">
+                    <input class="vc-website" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+                    <span class="vc-composer-count" aria-live="polite"></span>
+                    <button class="vc-composer-send" type="button" aria-label="Post comment" disabled>${send}</button>
+                </div>
+            </div>`;
+        const field = composer.querySelector('textarea');
+        const nameField = composer.querySelector('input[aria-label="Your name"]');
+        const trap = composer.querySelector('.vc-website');
+        const button = composer.querySelector('button');
+        const count = composer.querySelector('.vc-composer-count');
+        try { nameField.value = localStorage.getItem(NAME_KEY) || ''; } catch (_) { /* optional */ }
+
+        let noteTimer = 0;
+        const note = message => {
+            clearTimeout(noteTimer);
+            count.textContent = message; count.classList.add('is-note');
+            noteTimer = setTimeout(() => { count.classList.remove('is-note'); grow(); }, 4000);
+        };
+        const grow = () => {
+            field.style.height = 'auto';
+            field.style.height = Math.min(field.scrollHeight, 87) + 'px';
+            const left = MAX - field.value.length;
+            if (!count.classList.contains('is-note')) count.textContent = left <= 30 ? String(left) : '';
+            button.disabled = !field.value.trim();
+        };
+        const open = () => composer.classList.add('is-open');
+        const close = () => { if (!field.value.trim()) composer.classList.remove('is-open'); };
+
+        // The pill shows at once, faint, and settles when the worker has it; if it says no, the words go back.
+        const post = async () => {
+            const text = field.value.trim().replace(/\s+/g, ' ');
+            if (!text) return;
+            const name = nameField.value.trim().slice(0, NAME_MAX);
+            try { localStorage.setItem(NAME_KEY, name); } catch (_) { /* optional */ }
+            const draft = { text, name, time: Date.now(), seed: 'me' };
+            const pill = visitorPill(draft, true);
+            pill.classList.add('vc-sending');
+            list.appendChild(pill);
+            column.scrollTo({ top: column.scrollHeight, behavior: 'smooth' });
+            sync();
+            field.value = '';
+            grow();
+            field.focus();
+            try {
+                const response = await fetch(`${WORKER}/comments`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ videoId: id, text, name, visitorId: visitorId(), website: trap.value }) });
+                const result = await response.json().catch(() => ({}));
+                if (!response.ok || !result.comment) throw new Error(result.message || 'That did not go through. Try again.');
+                const comment = result.comment;
+                const settled = visitorPill(comment, false);
+                pill.replaceWith(settled);
+                threads.get(id).shown.add(comment.id);
+                if (comment.id) remember(comment);
+            } catch (error) {
+                pill.remove();
+                if (!field.value) { field.value = text; grow(); open(); }
+                note(error.message && !/fetch|network/i.test(error.message) ? error.message : 'Could not post. Try again.');
+            }
+            sync();
+        };
+
+        // A click anywhere on the pill opens it, but the name field and send button keep their own focus.
+        composer.addEventListener('click', event => {
+            open();
+            if (!event.target.closest('input, button')) field.focus();
+        });
+        field.addEventListener('focus', open);
+        field.addEventListener('input', grow);
+        composer.addEventListener('focusout', () => setTimeout(() => { if (!composer.contains(document.activeElement)) close(); }, 0));
+        field.addEventListener('keydown', event => {
+            if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); post(); }
+            if (event.key === 'Escape') { field.value = ''; grow(); field.blur(); composer.classList.remove('is-open'); }
+        });
+        nameField.addEventListener('keydown', event => { if (event.key === 'Enter') { event.preventDefault(); post(); } });
+        button.addEventListener('click', event => { event.stopPropagation(); post(); });
+        // Typing and scrolling here belong to the comments, not to the reel navigation underneath.
+        for (const type of ['keydown', 'keyup', 'pointerdown', 'click', 'touchstart']) composer.addEventListener(type, event => event.stopPropagation());
+        const dock = document.createElement('div');
+        dock.className = 'vc-dock';
+        dock.appendChild(composer);
+        column.append(list);
+        section.appendChild(dock);
+        fill(id);
+        setTimeout(sync, 700);
+    }
+
+    function attachAll() { document.querySelectorAll('.video-section').forEach(attach); }
+    attachAll();
+    new MutationObserver(attachAll).observe(document.body, { childList: true, subtree: true });
+
+    // One request for every reel's comments, once the page has loaded, so it never competes with the intro video.
+    const load = () => fetch(`${WORKER}/comments/all`).then(r => r.ok ? r.json() : {}).catch(() => ({}))
+        .then(all => { fetched = all && typeof all === 'object' ? all : {}; threads.forEach((_, id) => fill(id)); });
+    if (document.readyState === 'complete') setTimeout(load, 1500);
+    else window.addEventListener('load', () => setTimeout(load, 1500), { once: true });
+
+    // Keep the "time ago" labels fresh.
+    setInterval(() => {
+        document.querySelectorAll('.vc-visitor-meta[data-time]').forEach(meta => {
+            meta.textContent = `${meta.dataset.name} · ${ago(Number(meta.dataset.time))}`;
+        });
+    }, 30000);
+})();

@@ -1,6 +1,8 @@
 'use strict';
 
-const WORKER = 'https://reelsfolio-likes.vibhoresinghal.workers.dev';
+// On this machine only, localStorage 'reelfolio.worker' can point at a worker running locally.
+const WORKER = (['localhost','127.0.0.1','[::1]','::1'].includes(location.hostname) && (()=>{try{return localStorage.getItem('reelfolio.worker');}catch(_){return null;}})())
+    || 'https://reelsfolio-likes.vibhoresinghal.workers.dev';
 const TOKEN_KEY = 'rf_analytics_token';
 const PAGE = 20;
 // Shared 24px icons keep navigation, actions and activity visually consistent.
@@ -63,7 +65,8 @@ const viewMeta = {
     overview: ['Overview', 'The story behind your portfolio.'],
     projects: ['Projects', 'Understand which work earns attention, and how much.'],
     visits: ['Visitors', 'Go beyond the numbers. Explore each visitor’s journey.'],
-    traffic: ['Sources', 'See what brings people in and where they go next.']
+    traffic: ['Sources', 'See what brings people in and where they go next.'],
+    comments: ['Comments', 'What visitors wrote beside each reel.']
 };
 
 // Browser artwork is bundled locally; unknown names never create asset URLs.
@@ -775,6 +778,41 @@ function readRoute() {
 }
 // Each tab keeps its own scroll position when you come back to it from the tab bar.
 const viewScroll = {};
+// Comments: every one, newest first, hidden ones kept and marked. Loaded when the tab opens and on refresh.
+let comments = null, commentsError = '';
+async function loadComments() {
+    try { comments = (await api('/analytics/comments')).comments || []; commentsError = ''; }
+    catch (error) { if (error.auth) return reportError(error); commentsError = error.message; }
+    renderComments();
+}
+function renderComments() {
+    const list = $('commentList');
+    if (commentsError) { list.innerHTML = `<div class="empty"><strong>Could not load comments</strong>${esc(commentsError)}<br><button class="soft-button" id="retryComments">Try again</button></div>`; return; }
+    if (!comments) { list.innerHTML = '<p class="empty" role="status">Loading comments…</p>'; return; }
+    if (!comments.length) { list.innerHTML = '<div class="empty"><strong>No comments yet</strong>They will show here as visitors post them.</div>'; return; }
+    list.innerHTML = comments.map(c => `<article class="comment-row${c.status === 'hidden' ? ' is-hidden' : ''}">
+        ${projectMark(c.videoId)}
+        <div class="comment-main"><p class="comment-text">${esc(c.text)}</p>
+            <p class="comment-meta">${esc(c.name || 'Visitor')} · ${esc(clipName(c.videoId))} · ${esc(stamp(c.time))}${c.status === 'hidden' ? ' · <strong>Hidden</strong>' : ''}</p></div>
+        <button class="soft-button" data-comment="${Number(c.id)}" data-status="${c.status === 'hidden' ? 'visible' : 'hidden'}">${c.status === 'hidden' ? 'Show' : 'Hide'}</button>
+    </article>`).join('');
+}
+async function setCommentStatus(button) {
+    const id = Number(button.dataset.comment), status = button.dataset.status;
+    button.disabled = true;
+    try {
+        const response = await fetch(`${WORKER}/analytics/comments/${id}`, {method:'POST', headers:{Authorization:`Bearer ${token}`, 'Content-Type':'application/json'}, body: JSON.stringify({status})});
+        if (!response.ok) throw new Error(`Request failed (${response.status}).`);
+        const row = comments.find(c => Number(c.id) === id); if (row) row.status = status;
+        renderComments();
+        $('commentList').querySelector(`[data-comment="${id}"]`)?.focus();
+    } catch (error) { button.disabled = false; $('errorMessage').textContent = `Couldn't change that comment. ${error.message}`; $('errorBanner').hidden = false; }
+}
+$('commentList').onclick = e => {
+    const button = e.target.closest('[data-comment]'); if (button) setCommentStatus(button);
+    if (e.target.closest('#retryComments')) { commentsError = ''; comments = null; renderComments(); loadComments(); }
+};
+
 function setView(next,focus=false,push=true,restore=false) {
     if(!Object.hasOwn(viewMeta,next))return;
     window.AnalyticsSelect?.close();
@@ -785,6 +823,7 @@ function setView(next,focus=false,push=true,restore=false) {
     $('pageTitle').textContent=$('breadcrumb').textContent=$('mobileTitle').textContent=viewMeta[next][0];
     $('pageDescription').textContent=viewMeta[next][1];document.title=viewMeta[next][0]+' · ReelsFolio Analytics';
     if(push)writeRoute();
+    if(next==='comments'&&token&&(changed||!comments))loadComments();
     if(changed)window.scrollTo({top:restore?viewScroll[next]||0:0,behavior:'instant'});
     if(focus)$('dashboardContent').focus({preventScroll:true});
 }
@@ -793,19 +832,20 @@ async function unlock(secret) {
     if(!await loadBoard())return;
     try {localStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem(TOKEN_KEY);($('remember').checked?localStorage:sessionStorage).setItem(TOKEN_KEY,token);} catch(_) {}
     $('gate').hidden=true; $('app').hidden=false; $('tokenInput').value='';
+    if(currentView==='comments')loadComments();
 }
 function lockRoom() {
     boardController?.abort();boardController=null;dismissDetail();
     if(history.state?.rfVisit)history.replaceState({},'',location.href);
     try {localStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem(TOKEN_KEY);} catch(_) {}
-    token='';overview=null;sessions=[];totalVisits=0;lastUpdated=0;sessionsLoading=false;sessionsError='';totalLikes=null;
+    token='';overview=null;comments=null;sessions=[];totalVisits=0;lastUpdated=0;sessionsLoading=false;sessionsError='';totalLikes=null;
     $('gate').hidden=false;$('app').hidden=true;$('tokenInput').value='';$('gateError').textContent='';$('tokenInput').focus();
 }
 window.AnalyticsSelect?.enhance();
 $('clearSearch').onclick=e=>{e.preventDefault();$('visitorSearch').value='';updateVisitorFilters();$('visitorSearch').focus();};
 $('gateForm').onsubmit=async e=>{e.preventDefault();$('unlockBtn').disabled=true;$('unlockBtn').textContent='Opening...';$('gateError').textContent='';try{await unlock($('tokenInput').value);}catch(error){$('gateError').textContent=error.message;}finally{$('unlockBtn').disabled=false;$('unlockBtn').innerHTML='Open dashboard '+icon('arrow-right');}};
 $('excludeLocal').onclick=()=>{excludeLocal=!excludeLocal;syncTrafficScope();writeRoute();loadBoard().catch(reportError);};
-$('refreshBtn').onclick=$('retryBtn').onclick=()=>loadBoard().catch(reportError);
+$('refreshBtn').onclick=$('retryBtn').onclick=()=>{loadBoard().catch(reportError);if(currentView==='comments')loadComments();};
 $('lockBtn').onclick=$('lockMobile').onclick=lockRoom;
 document.querySelector('.skip-link').onclick=e=>{e.preventDefault();$('dashboardContent').focus();};
 $('ranges').onclick=e=>{const b=e.target.closest('[data-range]');if(!b||b.dataset.range===range)return;range=b.dataset.range;setPeriod();writeRoute();loadBoard().catch(reportError);};

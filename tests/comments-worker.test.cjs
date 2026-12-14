@@ -1,0 +1,116 @@
+const {test} = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+
+// The comment routes against a real SQLite database (Node's own), through a small stand-in for D1.
+process.removeAllListeners('warning');
+const {DatabaseSync} = require('node:sqlite');
+
+function d1() {
+    const db = new DatabaseSync(':memory:');
+    const statement = sql => ({
+        sql, args: [],
+        bind(...args) { this.args = args; return this; },
+        async all() { return {results: db.prepare(sql).all(...this.args)}; },
+        async first() { return db.prepare(sql).get(...this.args) || null; },
+        async run() { db.prepare(sql).run(...this.args); return {success: true}; },
+    });
+    return {db, prepare: statement, async batch(list) { return Promise.all(list.map(s => s.run())); }};
+}
+
+function worker(env = {}) {
+    const database = d1();
+    const context = vm.createContext({URL, URLSearchParams, Response, Request, Headers, Date, Math, console,
+        crypto, TextEncoder, env: {ANALYTICS: database, ANALYTICS_TOKEN: 'secret', ...env}});
+    vm.runInContext(fs.readFileSync(require.resolve('../cloudflare-worker.js'), 'utf8').replace('export default', 'var worker ='), context);
+    const call = async (method, path, body, headers = {}) => {
+        context.request = new Request('https://worker.test' + path, {method, headers: {'CF-Connecting-IP': '1.2.3.4', ...headers},
+            body: body === undefined ? undefined : JSON.stringify(body)});
+        const response = await vm.runInContext('worker.fetch(request, env)', context);
+        return {status: response.status, body: await response.json(), cache: response.headers.get('Cache-Control')};
+    };
+    return {call, database};
+}
+const post = (w, fields, ip) => w.call('POST', '/comments', {videoId: 't1v1', visitorId: 'visitor-123456', ...fields},
+    ip ? {'CF-Connecting-IP': ip} : {});
+
+test('a posted comment is live at once, cleaned, and grouped by reel', async () => {
+    const w = worker();
+    const posted = await post(w, {text: '  Love   how\ncalm this​ feels.  ', name: ' Riya '});
+    assert.equal(posted.status, 200);
+    assert.equal(posted.body.comment.text, 'Love how calm this feels.');
+    assert.equal(posted.body.comment.name, 'Riya');
+    assert.match(posted.body.comment.seed, /^[0-9a-f]{12}$/);
+    const all = await w.call('GET', '/comments/all');
+    assert.equal(all.cache, 'public, max-age=15');
+    assert.deepEqual(Object.keys(all.body), ['t1v1']);
+    assert.equal(all.body.t1v1[0].text, 'Love how calm this feels.');
+    assert.equal(all.body.t1v1[0].visitorId, undefined, 'the visitor id and address stay private');
+    assert.equal(all.body.t1v1[0].ip_hash, undefined);
+});
+
+test('the same visitor always gets the same avatar seed, and text and names are capped', async () => {
+    const w = worker();
+    const a = await post(w, {text: 'x'.repeat(400), name: 'n'.repeat(80)});
+    const b = await post(w, {text: 'second'});
+    assert.equal(a.body.comment.text.length, 160);
+    assert.equal(a.body.comment.name.length, 24);
+    assert.equal(a.body.comment.seed, b.body.comment.seed);
+});
+
+test('empty text, links, bad reels and repeats are refused', async () => {
+    const w = worker();
+    assert.equal((await post(w, {text: '   '})).status, 400);
+    assert.equal((await post(w, {text: 'see https://spam.example'})).body.error, 'links');
+    assert.equal((await post(w, {text: 'visit cheap-stuff.com now'})).body.error, 'links');
+    assert.equal((await post(w, {text: 'hi', name: 'www.me'})).body.error, 'links');
+    assert.equal((await post(w, {text: 'hi', videoId: '../../etc'})).status, 400);
+    assert.equal((await post(w, {text: 'Nice work'})).status, 200);
+    assert.equal((await post(w, {text: 'Nice  work'})).body.error, 'repeat');
+    assert.equal((await post(w, {text: 'Nice work', videoId: 't1v2'})).status, 200, 'the same words on another reel are fine');
+});
+
+test('one address gets three a minute', async () => {
+    const w = worker();
+    for (const n of [1, 2, 3]) assert.equal((await post(w, {text: `comment ${n}`})).status, 200);
+    const fourth = await post(w, {text: 'comment 4'});
+    assert.equal(fourth.status, 429);
+    assert.equal(fourth.body.error, 'slow_down');
+    assert.equal((await post(w, {text: 'comment 4'}, '5.6.7.8')).status, 200, 'another address is not held back');
+});
+
+test('one address gets twenty a day', async () => {
+    const w = worker();
+    const old = Date.now() - 3600000;
+    await post(w, {text: 'first'});
+    const insert = w.database.db.prepare('INSERT INTO comments (video_id, text, ip_hash, created_at) VALUES (?, ?, ?, ?)');
+    const {ip_hash} = w.database.db.prepare('SELECT ip_hash FROM comments').get();
+    for (let n = 0; n < 19; n++) insert.run('t1v1', `earlier ${n}`, ip_hash, old);
+    assert.equal((await post(w, {text: 'one too many'})).status, 429);
+});
+
+test('a filled hidden field looks like success but keeps nothing', async () => {
+    const w = worker();
+    const bot = await post(w, {text: 'buy now', website: 'x'});
+    assert.equal(bot.status, 200);
+    assert.deepEqual((await w.call('GET', '/comments/all')).body, {});
+});
+
+test('the dashboard lists every comment and can hide and restore one, behind the token', async () => {
+    const w = worker();
+    const {body: {comment}} = await post(w, {text: 'Hide me'});
+    await post(w, {text: 'Keep me'});
+    assert.equal((await w.call('GET', '/analytics/comments')).status, 401);
+    const auth = {Authorization: 'Bearer secret'};
+    const list = await w.call('GET', '/analytics/comments', undefined, auth);
+    assert.deepEqual(list.body.comments.map(c => c.text), ['Keep me', 'Hide me']);
+    assert.equal(list.body.comments[0].visitorId, 'visitor-123456');
+    assert.equal((await w.call('POST', `/analytics/comments/${comment.id}`, {status: 'gone'}, auth)).status, 400);
+    assert.equal((await w.call('POST', `/analytics/comments/${comment.id}`, {status: 'hidden'}, auth)).body.status, 'hidden');
+    assert.deepEqual((await w.call('GET', '/comments/all')).body.t1v1.map(c => c.text), ['Keep me']);
+    assert.equal((await w.call('GET', '/analytics/comments', undefined, auth)).body.comments.length, 2, 'hidden ones stay listed');
+    await w.call('POST', `/analytics/comments/${comment.id}`, {status: 'visible'}, auth);
+    assert.equal((await w.call('GET', '/comments/all')).body.t1v1.length, 2);
+    assert.equal((await w.call('POST', '/analytics/comments/999', {status: 'hidden'}, auth)).status, 404);
+});
