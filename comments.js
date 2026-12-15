@@ -403,6 +403,9 @@
             wasActive = active;
         }).observe(section, { attributes: true, attributeFilter: ['class'] });
         window.addEventListener('resize', sync);
+        // The column also changes height without a window resize (the reel settling its size, the column turning
+        // tall), and a pile worked out for the old height would leave a faded, empty-looking pill behind.
+        if (window.ResizeObserver) { const ro = new ResizeObserver(sync); ro.observe(column); ro.observe(list); }
         // Scrolling the column is reading comments, not moving to the next reel, until it reaches an end.
         column.addEventListener('wheel', event => {
             const atTop = column.scrollTop <= 0, atEnd = column.scrollTop + column.clientHeight >= column.scrollHeight - 1;
