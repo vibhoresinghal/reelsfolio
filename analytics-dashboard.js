@@ -7,6 +7,9 @@ const TOKEN_KEY = 'rf_analytics_token';
 const PAGE = 20;
 // Shared 24px icons keep navigation, actions and activity visually consistent.
 const ICONS = {
+    "trash": "<path d=\"M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3\"/>",
+    "comment": "<path d=\"M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z\"/>",
+    "eye-off": "<path d=\"M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-2.6 3.6M6.6 6.6A13 13 0 0 0 2 12c1 2.5 5 7 10 7a9.7 9.7 0 0 0 4.4-1M9.9 9.9a3 3 0 0 0 4.2 4.2\"/>",
     "mail": "<rect x=\"3\" y=\"5\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"m3 6 9 7 9-7\"/>",
     "document": "<path d=\"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Zm0 0v6h6M8 13h8m-8 4h5\"/>",
     "link-unknown": "<path d=\"m4 4 16 16M10 7l2-2a5 5 0 0 1 7 7l-2 2M7 10l-2 2a5 5 0 0 0 7 7l2-2\"/>",
@@ -525,7 +528,7 @@ function renderVisits() {
 
     $('visitScope').textContent = `Showing ${number(visible.length)} of ${number(guests.length)} visitors · newest first`;
 }
-function renderAll() { renderOverview(); renderProjects(); renderVisits(); }
+function renderAll() { renderOverview(); renderProjects(); renderVisits(); renderComments(); }
 function listParams(offset=0) { return new URLSearchParams({range,excludeLocal:excludeLocal?'1':'0',limit:String(PAGE),offset:String(offset),tz:String(new Date().getTimezoneOffset())}); }
 // Group the complete filtered session set, not just the first API page.
 function localScopeUnavailable() { return Object.assign(new Error('Local-traffic filtering needs the updated analytics server. Showing all traffic until it is deployed.'), {scopeUnavailable:true}); }
@@ -780,40 +783,277 @@ function readRoute() {
 }
 // Each tab keeps its own scroll position when you come back to it from the tab bar.
 const viewScroll = {};
-// Comments: every one, newest first, hidden ones kept and marked. Loaded when the tab opens and on refresh.
-let comments = null, commentsError = '';
+// Comments: every one the worker has, newest first, read a page of 1,000 at a time. Loaded when the tab opens and on
+// refresh. Three tabs split them the way moderation needs: on the site, hidden, and your own notes, each with its count
+// under the current search, project and person. Rows show 50 at a time and more load as you scroll.
+// Acting is quick and forgiving: hide, show and delete happen at once with an Undo in a toast. A delete waits six
+// seconds before it reaches the server (sooner if the page closes), so Undo really brings it back.
+const COMMENT_PAGE = 50, UNDO_MS = 6000;
+let comments = null, commentsError = '', commentPerson = '', commentLimit = COMMENT_PAGE, commentsLoading = 0;
+let commentTab = 'visible', selecting = false, lastPicked = null, pendingDelete = null;
+const pickedComments = new Set();
 async function loadComments() {
-    try { comments = (await api('/analytics/comments')).comments || []; commentsError = ''; }
-    catch (error) { if (error.auth) return reportError(error); commentsError = error.message; }
+    const run = ++commentsLoading;
+    try {
+        let all = [], next = '';
+        for (let page = 0; page < 50; page++) {
+            const body = await api('/analytics/comments' + (next ? '?before=' + encodeURIComponent(next) : ''));
+            if (run !== commentsLoading) return;
+            all = all.concat(body.comments || []);
+            if (page === 0 || !body.next) { comments = withoutPending(all); commentsError = ''; renderComments(); }
+            if (!body.next) break;
+            next = body.next;
+        }
+        comments = withoutPending(all);
+        const ids = new Set(comments.map(c => Number(c.id)));
+        for (const id of pickedComments) if (!ids.has(id)) pickedComments.delete(id);
+    } catch (error) { if (error.auth) return reportError(error); commentsError = error.message; }
     renderComments();
 }
+const withoutPending = list => pendingDelete ? list.filter(c => !pendingDelete.ids.has(Number(c.id))) : list;
+function periodStart() {
+    if (range === 'all') return 0;
+    const start = new Date();
+    if (range === 'today') start.setHours(0,0,0,0);
+    else start.setDate(start.getDate() - (range === '30d' ? 30 : 7));
+    return start.getTime();
+}
+const commenterLabel = c => c.author ? 'You' : (c.name || (c.guest ? 'Guest ' + c.guest : 'Guest'));
+const commenterKey = c => c.author ? 'author' : (c.visitorId || (c.name ? 'name:' + c.name.toLowerCase() : 'id:' + c.id));
+const AVATAR_TONES = ['blue','purple','amber','sage','rose'];
+function commenterMark(c, size = '') {
+    if (c.author) return `<span class="comment-avatar is-author ${size}" aria-hidden="true">VS</span>`;
+    const tone = AVATAR_TONES[(Number(c.guest) || [...commenterLabel(c)].reduce((h,ch)=>h+ch.charCodeAt(0),0)) % AVATAR_TONES.length];
+    const letter = c.name ? c.name.trim()[0].toUpperCase() : 'G';
+    return `<span class="comment-avatar tone-${tone} ${size}" aria-hidden="true">${esc(letter)}</span>`;
+}
+function dayLabel(ts) {
+    const d = new Date(Number(ts)), now = new Date();
+    const days = (new Date(now).setHours(0,0,0,0) - new Date(d).setHours(0,0,0,0)) / 864e5;
+    if (days <= 0) return 'Today';
+    if (days === 1) return 'Yesterday';
+    return d.toLocaleDateString('en-US', {weekday: days < 7 ? 'long' : undefined, month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? {year: 'numeric'} : {})});
+}
+const tabOf = c => c.author ? 'mine' : c.status === 'hidden' ? 'hidden' : 'visible';
+function commentFiltering() { return !!($('commentSearch').value.trim() || $('commentProject').value || commentPerson); }
+// Everything in the period that passes search, project and person, before the tab is applied.
+function matchingComments() {
+    const from = periodStart(), query = $('commentSearch').value.trim().toLowerCase(), project = $('commentProject').value;
+    return (comments || []).filter(c => Number(c.time) >= from && (!project || canonicalClip(c.videoId) === project)
+        && (!commentPerson || commenterKey(c) === commentPerson)
+        && (!query || [c.text, commenterLabel(c), clipName(c.videoId), PROJECT_SHORT[canonicalClip(c.videoId)] || ''].join(' ').toLowerCase().includes(query)));
+}
+function filteredComments() { return matchingComments().filter(c => tabOf(c) === commentTab); }
+function syncCommentProjects() {
+    const select = $('commentProject'), chosen = select.value;
+    const ids = [...new Set((comments || []).map(c => canonicalClip(c.videoId)))]
+        .sort((a, b) => Object.keys(PROJECT_SHORT).indexOf(a) - Object.keys(PROJECT_SHORT).indexOf(b));
+    const options = '<option value="">All projects</option>' + ids.map(id => `<option value="${esc(id)}">${esc(clipName(id))}</option>`).join('');
+    if (select.dataset.options !== options) { select.innerHTML = options; select.dataset.options = options; select.value = ids.includes(chosen) ? chosen : ''; window.AnalyticsSelect?.rebuild(select); }
+}
+function commentRow(c) {
+    const hidden = c.status === 'hidden', key = canonicalClip(c.videoId), id = Number(c.id), picked = pickedComments.has(id), who = commenterLabel(c);
+    const time = new Date(Number(c.time));
+    return `<article class="comment-row${picked ? ' is-picked' : ''}" data-row="${id}">
+        <div class="comment-lead">${commenterMark(c)}<label class="comment-pick"><input type="checkbox" data-pick="${id}" ${picked ? 'checked' : ''}><span class="sr-only">Select the comment by ${esc(who)}</span></label></div>
+        <div class="comment-main">
+            <p class="comment-head"><button class="comment-who" data-person="${esc(commenterKey(c))}" title="All comments by ${esc(who)}">${esc(who)}</button><span class="comment-dot" aria-hidden="true">·</span><button class="comment-project" data-comment-project="${esc(key)}" title="Only comments on ${esc(clipName(c.videoId))}">${esc(PROJECT_SHORT[key] || clipName(c.videoId))}</button><span class="comment-dot" aria-hidden="true">·</span><time class="numeric" datetime="${time.toISOString()}" title="${esc(stamp(c.time))}">${esc(time.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}))}</time></p>
+            <p class="comment-text">${esc(c.text)}</p>
+        </div>
+        <div class="comment-actions">
+            <button class="icon-button comment-act" data-act="${hidden ? 'show' : 'hide'}" data-id="${id}" aria-label="${hidden ? 'Put back on the site' : 'Hide from the site'}: comment by ${esc(who)}" data-tip="${hidden ? 'Put back' : 'Hide'}">${icon(hidden ? 'eye' : 'eye-off')}</button>
+            <button class="icon-button comment-act is-danger" data-act="delete" data-id="${id}" aria-label="Delete the comment by ${esc(who)}" data-tip="Delete">${icon('trash')}</button>
+        </div>
+    </article>`;
+}
+function renderTabs(matching) {
+    const counts = {visible: 0, hidden: 0, mine: 0};
+    for (const c of matching) counts[tabOf(c)]++;
+    for (const tab of $('commentTabs').querySelectorAll('[data-tab]')) {
+        tab.setAttribute('aria-selected', String(tab.dataset.tab === commentTab));
+        tab.tabIndex = tab.dataset.tab === commentTab ? 0 : -1;
+        tab.querySelector('.tab-count').textContent = number(counts[tab.dataset.tab]);
+    }
+    return counts;
+}
+function renderPersonCard() {
+    const card = $('commentPerson'), theirs = commentPerson ? (comments || []).filter(c => commenterKey(c) === commentPerson) : [];
+    card.hidden = !theirs.length;
+    if (!theirs.length) { card.innerHTML = ''; return; }
+    const c = theirs[0], hidden = theirs.filter(x => x.status === 'hidden').length, first = theirs[theirs.length - 1];
+    const visits = !c.author && sessions.some(s => s.visitor_id === c.visitorId);
+    card.innerHTML = `${commenterMark(c, 'is-large')}<div class="person-main"><strong>${esc(commenterLabel(c))}</strong><span>${number(theirs.length)} ${theirs.length === 1 ? 'comment' : 'comments'}${hidden ? ` · ${number(hidden)} hidden` : ''} · first commented ${esc(/^[A-Z][a-z]+day$|^Today$|^Yesterday$/.test(dayLabel(first.time)) ? dayLabel(first.time).replace(/^(Today|Yesterday)$/, m => m.toLowerCase()) : 'on ' + dayLabel(first.time))}</span></div>
+        <div class="person-actions">${visits ? `<button class="soft-button" data-guest="${esc(c.visitorId)}">${icon('visitors')}Visits</button>` : ''}${theirs.some(x => x.status !== 'hidden') && !c.author ? `<button class="soft-button" data-person-act="hide">${icon('eye-off')}Hide all</button>` : ''}<button class="soft-button is-danger" data-person-act="delete">${icon('trash')}Delete all</button><button class="icon-button" data-person-clear aria-label="Back to all comments">${icon('close')}</button></div>`;
+}
+function renderCommentBar(shown) {
+    const bar = $('commentBar'), n = pickedComments.size;
+    bar.hidden = !selecting && !n;
+    $('commentList').classList.toggle('is-selecting', selecting || n > 0);
+    $('selectComments').setAttribute('aria-pressed', String(selecting || n > 0));
+    if (bar.hidden) return;
+    const picked = (comments || []).filter(c => pickedComments.has(Number(c.id)));
+    const allPicked = shown.length > 0 && shown.every(c => pickedComments.has(Number(c.id)));
+    $('commentBarCount').textContent = n ? `${number(n)} selected` : 'Tap comments to select';
+    $('pickAllComments').textContent = allPicked ? 'Select none' : `Select all ${number(shown.length)}`;
+    $('pickAllComments').hidden = !shown.length;
+    $('bulkHide').hidden = !picked.some(c => c.status !== 'hidden');
+    $('bulkShow').hidden = !picked.some(c => c.status === 'hidden');
+    $('bulkDelete').hidden = !n;
+}
+// Ticking boxes updates rows in place, so focus and scroll stay put.
+function syncPicks() {
+    for (const box of $('commentList').querySelectorAll('[data-pick]')) {
+        const on = pickedComments.has(Number(box.dataset.pick));
+        box.checked = on; box.closest('.comment-row').classList.toggle('is-picked', on);
+    }
+    renderCommentBar(filteredComments());
+}
+const TAB_EMPTY = {visible: ['Nothing on the site', 'Comments visitors post show up here straight away.'], hidden: ['Nothing hidden', 'Comments you hide stay here, off the site, until you put them back or delete them.'], mine: ['No notes from you', 'Comments you post on the site as the author show up here.']};
+const TAB_NAME = {visible: 'On the site', hidden: 'Hidden', mine: 'Your notes'};
 function renderComments() {
     const list = $('commentList');
-    if (commentsError) { list.innerHTML = `<div class="empty"><strong>Could not load comments</strong>${esc(commentsError)}<br><button class="soft-button" id="retryComments">Try again</button></div>`; return; }
+    if (!list) return;
+    $('clearCommentSearch').hidden = !$('commentSearch').value;
+    if (commentsError) { $('commentCount').textContent = ''; $('commentBar').hidden = true; $('moreComments').hidden = true; list.innerHTML = `<div class="empty"><strong>Could not load comments</strong>${esc(commentsError)}<br><button class="soft-button" id="retryComments">Try again</button></div>`; return; }
     if (!comments) { list.innerHTML = '<p class="empty" role="status">Loading comments…</p>'; return; }
-    if (!comments.length) { list.innerHTML = '<div class="empty"><strong>No comments yet</strong>They will show here as visitors post them.</div>'; return; }
-    list.innerHTML = comments.map(c => `<article class="comment-row${c.status === 'hidden' ? ' is-hidden' : ''}">
-        ${projectMark(c.videoId)}
-        <div class="comment-main"><p class="comment-text">${esc(c.text)}</p>
-            <p class="comment-meta">${esc(c.name || (c.guest ? 'Guest ' + c.guest : 'Guest'))} · ${esc(clipName(c.videoId))} · ${esc(stamp(c.time))}${c.status === 'hidden' ? ' · <strong>Hidden</strong>' : ''}</p></div>
-        <button class="soft-button" data-comment="${Number(c.id)}" data-status="${c.status === 'hidden' ? 'visible' : 'hidden'}">${c.status === 'hidden' ? 'Show' : 'Hide'}</button>
-    </article>`).join('');
+    syncCommentProjects();
+    renderPersonCard();
+    const matching = matchingComments(), counts = renderTabs(matching), shown = matching.filter(c => tabOf(c) === commentTab), filtering = commentFiltering();
+    const people = new Set(shown.map(commenterKey)).size;
+    $('commentCount').textContent = shown.length && !commentPerson ? `${number(shown.length)} ${shown.length === 1 ? 'comment' : 'comments'}${commentTab !== 'mine' ? ` from ${number(people)} ${people === 1 ? 'person' : 'people'}` : ''}` : '';
+    $('clearCommentFilters').hidden = !($('commentSearch').value.trim() || $('commentProject').value);
+    renderCommentBar(shown);
+    $('moreComments').hidden = true;
+    if (!shown.length) {
+        const elsewhere = Object.keys(counts).filter(tab => tab !== commentTab && counts[tab]);
+        const hint = filtering && elsewhere.length ? `<br>${elsewhere.map(tab => `<button class="soft-button" data-tab-jump="${tab}">${number(counts[tab])} in ${TAB_NAME[tab]}</button>`).join(' ')}` : '';
+        const [title, body] = filtering ? ['Nothing here matches', 'Try another tab, or clear the search.'] : periodStart() && (comments || []).some(c => tabOf(c) === commentTab) ? [TAB_EMPTY[commentTab][0] + ' in this period', 'Try a longer period above.'] : TAB_EMPTY[commentTab];
+        list.innerHTML = `<div class="empty comment-empty"><strong>${esc(title)}</strong>${esc(body)}${hint}${filtering && !hint ? '<br><button class="soft-button" id="resetCommentFilters">Clear search</button>' : ''}</div>`;
+        return;
+    }
+    let html = '', day = '';
+    for (const c of shown.slice(0, commentLimit)) {
+        const label = dayLabel(c.time);
+        if (label !== day) { html += `${day ? '</div>' : ''}<h3 class="comment-day">${esc(label)}</h3><div class="comment-group">`; day = label; }
+        html += commentRow(c);
+    }
+    list.innerHTML = html + '</div>';
+    const left = shown.length - commentLimit;
+    $('moreComments').hidden = left <= 0;
+    $('moreComments').textContent = `Show ${number(Math.min(COMMENT_PAGE, left))} more`;
 }
-async function setCommentStatus(button) {
-    const id = Number(button.dataset.comment), status = button.dataset.status;
-    button.disabled = true;
-    try {
-        const response = await fetch(`${WORKER}/analytics/comments/${id}`, {method:'POST', headers:{Authorization:`Bearer ${token}`, 'Content-Type':'application/json'}, body: JSON.stringify({status})});
-        if (!response.ok) throw new Error(`Request failed (${response.status}).`);
-        const row = comments.find(c => Number(c.id) === id); if (row) row.status = status;
+
+// The toast: what just happened, with Undo. One at a time; a new one replaces the old.
+function toast(text, undo) {
+    const box = $('commentToast');
+    $('commentToastText').textContent = text;
+    $('commentToastUndo').hidden = !undo;
+    $('commentToastUndo').onclick = () => { hideToast(); undo(); };
+    box.hidden = false; box.classList.remove('is-leaving');
+    clearTimeout(toast.timer);
+    toast.timer = setTimeout(hideToast, UNDO_MS);
+}
+function hideToast() { clearTimeout(toast.timer); const box = $('commentToast'); if (box.hidden) return; box.classList.add('is-leaving'); setTimeout(() => { if (box.classList.contains('is-leaving')) box.hidden = true; }, 180); }
+function sendCommentAction(action, ids, keepalive = false) {
+    return fetch(`${WORKER}/analytics/comments/bulk`, {method: 'POST', keepalive, headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'}, body: JSON.stringify({ids: [...ids], action})})
+        .then(response => { if (!response.ok) throw new Error(`The server answered ${response.status}.`); return response; });
+}
+function failed(error, what) { $('errorMessage').textContent = `Couldn't ${what}. ${error.message}`; $('errorBanner').hidden = false; }
+const describe = n => n === 1 ? 'Comment' : `${number(n)} comments`;
+function sortComments() { comments.sort((a, b) => b.time - a.time || b.id - a.id); }
+// Send a waiting delete now: when another one starts, the page closes, or you lock the dashboard.
+function commitDelete(keepalive = false) {
+    const pending = pendingDelete;
+    if (!pending) return;
+    pendingDelete = null; clearTimeout(pending.timer);
+    sendCommentAction('delete', pending.ids, keepalive).catch(error => {
+        if (comments) { comments = comments.concat(pending.rows); sortComments(); renderComments(); }
+        failed(error, pending.rows.length === 1 ? 'delete that comment, so it is back' : 'delete those comments, so they are back');
+    });
+}
+async function commentAction(action, ids) {
+    ids = [...new Set(ids.map(Number))];
+    const set = new Set(ids), rows = comments.filter(c => set.has(Number(c.id)));
+    if (!rows.length) return;
+    ids.forEach(id => pickedComments.delete(id));
+    if (!pickedComments.size) selecting = false;
+    if (action === 'delete') {
+        commitDelete();
+        comments = comments.filter(c => !set.has(Number(c.id)));
+        pendingDelete = {ids: set, rows, timer: setTimeout(() => commitDelete(), UNDO_MS)};
+        if (commentPerson && !comments.some(c => commenterKey(c) === commentPerson)) commentPerson = '';
         renderComments();
-        $('commentList').querySelector(`[data-comment="${id}"]`)?.focus();
-    } catch (error) { button.disabled = false; $('errorMessage').textContent = `Couldn't change that comment. ${error.message}`; $('errorBanner').hidden = false; }
+        toast(`${describe(rows.length)} deleted`, () => {
+            if (!pendingDelete || pendingDelete.rows !== rows) return;
+            clearTimeout(pendingDelete.timer); pendingDelete = null;
+            comments = comments.concat(rows); sortComments(); renderComments();
+            toast(`${describe(rows.length)} restored`);
+        });
+        return;
+    }
+    const before = new Map(rows.map(c => [Number(c.id), c.status])), status = action === 'hide' ? 'hidden' : 'visible';
+    rows.forEach(c => { c.status = status; });
+    renderComments();
+    try {
+        await sendCommentAction(action, ids);
+        toast(action === 'hide' ? `${describe(rows.length)} hidden from the site` : `${describe(rows.length)} back on the site`, async () => {
+            const back = action === 'hide' ? 'show' : 'hide';
+            rows.forEach(c => { c.status = before.get(Number(c.id)); }); renderComments();
+            try { await sendCommentAction(back, ids); } catch (error) { rows.forEach(c => { c.status = status; }); renderComments(); failed(error, 'undo that'); }
+        });
+    } catch (error) { rows.forEach(c => { c.status = before.get(Number(c.id)); }); renderComments(); failed(error, rows.length === 1 ? 'change that comment' : 'change those comments'); }
 }
+function resetCommentPaging() { commentLimit = COMMENT_PAGE; }
+function setCommentTab(tab, focus = false) { if (!TAB_NAME[tab]) return; commentTab = tab; resetCommentPaging(); pickedComments.clear(); renderComments(); if (focus) $('commentTabs').querySelector(`[data-tab="${tab}"]`).focus(); }
+function clearCommentFilters() { $('commentSearch').value = ''; $('commentProject').value = ''; resetCommentPaging(); window.AnalyticsSelect?.sync(); renderComments(); }
+function stopSelecting() { selecting = false; pickedComments.clear(); lastPicked = null; syncPicks(); }
+let commentSearchTimer;
+$('commentSearch').oninput = () => { clearTimeout(commentSearchTimer); commentSearchTimer = setTimeout(() => { resetCommentPaging(); renderComments(); }, 120); };
+$('commentProject').onchange = () => { resetCommentPaging(); renderComments(); };
+$('clearCommentSearch').onclick = () => { $('commentSearch').value = ''; resetCommentPaging(); renderComments(); $('commentSearch').focus(); };
+$('clearCommentFilters').onclick = clearCommentFilters;
+$('commentTabs').onclick = e => { const tab = e.target.closest('[data-tab]'); if (tab) setCommentTab(tab.dataset.tab); };
+$('commentTabs').onkeydown = e => {
+    const tabs = ['visible', 'hidden', 'mine'], i = tabs.indexOf(commentTab), step = {ArrowRight: 1, ArrowLeft: -1}[e.key];
+    if (step) { e.preventDefault(); setCommentTab(tabs[(i + step + tabs.length) % tabs.length], true); }
+};
+$('selectComments').onclick = () => { if (selecting || pickedComments.size) stopSelecting(); else { selecting = true; syncPicks(); } };
+$('moreComments').onclick = () => { commentLimit += COMMENT_PAGE; renderComments(); };
+if (typeof IntersectionObserver === 'function') new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting) && !$('moreComments').hidden) $('moreComments').click(); }, {rootMargin: '600px'}).observe($('moreComments'));
+$('pickAllComments').onclick = () => { const shown = filteredComments(), all = shown.every(c => pickedComments.has(Number(c.id))); shown.forEach(c => all ? pickedComments.delete(Number(c.id)) : pickedComments.add(Number(c.id))); syncPicks(); };
+$('clearPicked').onclick = stopSelecting;
+$('bulkHide').onclick = () => commentAction('hide', [...pickedComments]);
+$('bulkShow').onclick = () => commentAction('show', [...pickedComments]);
+$('bulkDelete').onclick = () => commentAction('delete', [...pickedComments]);
+$('commentPerson').onclick = e => {
+    if (e.target.closest('[data-person-clear]')) { commentPerson = ''; resetCommentPaging(); return renderComments(); }
+    const guest = e.target.closest('[data-guest]'); if (guest) return openGuest(guest.dataset.guest);
+    const act = e.target.closest('[data-person-act]');
+    if (act) { const theirs = comments.filter(c => commenterKey(c) === commentPerson && (act.dataset.personAct === 'delete' || c.status !== 'hidden')); commentAction(act.dataset.personAct, theirs.map(c => c.id)); }
+};
 $('commentList').onclick = e => {
-    const button = e.target.closest('[data-comment]'); if (button) setCommentStatus(button);
+    const box = e.target.closest('[data-pick]');
+    const row = !box && $('commentList').classList.contains('is-selecting') && !e.target.closest('button, a, label') && e.target.closest('[data-row]');
+    if (box || row) {
+        const id = Number(box ? box.dataset.pick : row.dataset.row), on = box ? box.checked : !pickedComments.has(id);
+        // Shift-click picks every row between this one and the last one picked.
+        if (e.shiftKey && lastPicked !== null) {
+            const ids = filteredComments().slice(0, commentLimit).map(c => Number(c.id)), a = ids.indexOf(lastPicked), b = ids.indexOf(id);
+            if (a > -1 && b > -1) ids.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(x => on ? pickedComments.add(x) : pickedComments.delete(x));
+        }
+        on ? pickedComments.add(id) : pickedComments.delete(id);
+        lastPicked = id;
+        return syncPicks();
+    }
+    const act = e.target.closest('[data-act]'); if (act) return commentAction(act.dataset.act, [act.dataset.id]);
+    const person = e.target.closest('[data-person]'); if (person) { commentPerson = person.dataset.person; resetCommentPaging(); renderComments(); $('commentPerson').scrollIntoView?.({block: 'nearest', behavior: 'smooth'}); return; }
+    const project = e.target.closest('[data-comment-project]'); if (project) { $('commentProject').value = project.dataset.commentProject; resetCommentPaging(); window.AnalyticsSelect?.sync(); renderComments(); return; }
+    const jump = e.target.closest('[data-tab-jump]'); if (jump) return setCommentTab(jump.dataset.tabJump);
+    if (e.target.closest('#resetCommentFilters')) return clearCommentFilters();
     if (e.target.closest('#retryComments')) { commentsError = ''; comments = null; renderComments(); loadComments(); }
 };
+document.addEventListener?.('keydown', e => { if (e.key === 'Escape' && currentView === 'comments' && (selecting || pickedComments.size) && !document.querySelector('dialog[open]')) stopSelecting(); });
+window.addEventListener?.('pagehide', () => commitDelete(true));
 
 function setView(next,focus=false,push=true,restore=false) {
     if(!Object.hasOwn(viewMeta,next))return;
@@ -840,7 +1080,7 @@ function lockRoom() {
     boardController?.abort();boardController=null;dismissDetail();
     if(history.state?.rfVisit)history.replaceState({},'',location.href);
     try {localStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem(TOKEN_KEY);} catch(_) {}
-    token='';overview=null;comments=null;sessions=[];totalVisits=0;lastUpdated=0;sessionsLoading=false;sessionsError='';totalLikes=null;
+    commitDelete(true);token='';overview=null;comments=null;sessions=[];totalVisits=0;lastUpdated=0;sessionsLoading=false;sessionsError='';totalLikes=null;
     $('gate').hidden=false;$('app').hidden=true;$('tokenInput').value='';$('gateError').textContent='';$('tokenInput').focus();
 }
 window.AnalyticsSelect?.enhance();

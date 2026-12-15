@@ -15,14 +15,20 @@
         clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
         play: '<path d="m8 4 12 8-12 8Z"/>',
         heart: '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z"/>',
-        sort: '<path d="M4 7h16M4 12h11M4 17h6"/>'
+        sort: '<path d="M4 7h16M4 12h11M4 17h6"/>',
+        projects: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="m10 9 5 3-5 3Z"/>',
+        comment: '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z"/>',
+        eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>',
+        'eye-off': '<path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-2.6 3.6M6.6 6.6A13 13 0 0 0 2 12c1 2.5 5 7 10 7a9.7 9.7 0 0 0 4.4-1M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+        note: '<path d="M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16Z"/>'
     };
     const svg = name => '<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true">' + paths[name] + '</svg>';
     const config = {
         deviceFilter: {label:'Device', icon:'screens', options:{'':'screens',phone:'phone',desktop:'desktop',tablet:'tablet'}},
         visitType: {label:'Visitor type', icon:'people', options:{'':'people',returning:'return',active:'clock'}},
         projectSort: {label:'Sort projects by', icon:'sort', options:{website:'sort',likes:'heart',seconds:'clock',views:'play',average:'clock'}},
-        guestSession: {label:'Choose a visit', icon:'clock', options:{}}
+        guestSession: {label:'Choose a visit', icon:'clock', options:{}},
+        commentProject: {label:'Project', icon:'projects', options:{}}
     };
 
     function create(select) {
@@ -93,7 +99,7 @@
             valueLabel.textContent = option?.text || info.label;
             trigger.setAttribute('aria-label',info.label + ': ' + valueLabel.textContent);
             trigger.disabled = select.disabled;
-            trigger.classList.toggle('has-filter',(select.id === 'deviceFilter' || select.id === 'visitType') && !!select.value);
+            trigger.classList.toggle('has-filter',['deviceFilter','visitType','commentProject'].includes(select.id) && !!select.value);
             rows.forEach((row,i) => row.setAttribute('aria-selected',String(i === select.selectedIndex)));
             if (select.disabled) close();
         }
@@ -137,12 +143,18 @@
         });
         trigger.addEventListener('blur', () => { if(open) close(); });
         select.addEventListener('change',sync);
-        controls.set(select,{sync,close,position,isOpen:()=>open,panel}); sync();
+        controls.set(select,{sync,close,position,isOpen:()=>open,panel,wrapper}); sync();
     }
     function enhance(root = document) {
         for (const [select,control] of controls) if (!select.isConnected) { control.close(); controls.delete(select); }
         root.querySelectorAll('select').forEach(select => { if (!controls.has(select)) create(select); });
         sync();
+    }
+    // A select whose options changed gets its menu built again.
+    function rebuild(select) {
+        const control = controls.get(select);
+        if (control) { control.close(); control.wrapper.before(select); control.wrapper.remove(); controls.delete(select); select.hidden = false; select.removeAttribute('aria-hidden'); select.tabIndex = 0; }
+        create(select);
     }
     function sync() { controls.forEach(control => control.sync()); }
     function close() { controls.forEach(control => control.close()); }
@@ -151,5 +163,5 @@
     document.addEventListener('scroll',event => {
         controls.forEach(control => { if (control.isOpen() && !control.panel.contains(event.target)) control.close(); });
     },true);
-    window.AnalyticsSelect = {enhance,sync,close};
+    window.AnalyticsSelect = {enhance,sync,close,rebuild};
 })();

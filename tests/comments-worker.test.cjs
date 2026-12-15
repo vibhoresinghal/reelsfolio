@@ -14,7 +14,7 @@ function d1() {
         bind(...args) { this.args = args; return this; },
         async all() { return {results: db.prepare(sql).all(...this.args)}; },
         async first() { return db.prepare(sql).get(...this.args) || null; },
-        async run() { db.prepare(sql).run(...this.args); return {success: true}; },
+        async run() { const {changes} = db.prepare(sql).run(...this.args); return {success: true, meta: {changes: Number(changes)}}; },
     });
     return {db, prepare: statement, async batch(list) { return Promise.all(list.map(s => s.run())); }};
 }
@@ -114,6 +114,36 @@ test('the dashboard lists every comment and can hide and restore one, behind the
     await w.call('POST', `/analytics/comments/${comment.id}`, {status: 'visible'}, auth);
     assert.equal((await w.call('GET', '/comments/all')).body.t1v1.length, 2);
     assert.equal((await w.call('POST', '/analytics/comments/999', {status: 'hidden'}, auth)).status, 404);
+});
+
+test('the dashboard can hide, show and delete many comments at once, behind the token', async () => {
+    const w = worker(), auth = {Authorization: 'Bearer secret'};
+    const ids = [];
+    for (const [i, text] of ['one', 'two', 'three', 'four'].entries()) ids.push((await post(w, {text}, '10.0.0.' + i)).body.comment.id);
+    assert.equal((await w.call('POST', '/analytics/comments/bulk', {ids, action: 'delete'})).status, 401);
+    assert.equal((await w.call('POST', '/analytics/comments/bulk', {ids, action: 'burn'}, auth)).status, 400);
+    assert.equal((await w.call('POST', '/analytics/comments/bulk', {ids: [], action: 'hide'}, auth)).status, 400);
+    assert.equal((await w.call('POST', '/analytics/comments/bulk', {ids: ids.slice(0, 2), action: 'hide'}, auth)).body.changed, 2);
+    assert.deepEqual((await w.call('GET', '/comments/all')).body.t1v1.map(c => c.text).sort(), ['four', 'three']);
+    await w.call('POST', '/analytics/comments/bulk', {ids: [ids[0]], action: 'show'}, auth);
+    const gone = await w.call('POST', '/analytics/comments/bulk', {ids: [ids[0], ids[2], 9999], action: 'delete'}, auth);
+    assert.equal(gone.body.changed, 2, 'a missing id is skipped');
+    assert.deepEqual((await w.call('GET', '/analytics/comments', undefined, auth)).body.comments.map(c => c.text).sort(), ['four', 'two']);
+    assert.deepEqual((await w.call('GET', '/comments/all')).body.t1v1.map(c => c.text), ['four'], 'deleted ones leave the site at once');
+});
+
+test('the dashboard reads comments a page at a time, newest first', async () => {
+    const w = worker(), auth = {Authorization: 'Bearer secret'};
+    await w.call('GET', '/comments/all');
+    const insert = w.database.db.prepare("INSERT INTO comments (video_id, text, ip_hash, created_at, status) VALUES ('t1v1', ?, 'x', ?, 'visible')");
+    for (let i = 1; i <= 5; i++) insert.run('c' + i, i < 3 ? 1000 : 1000 + i);   // two share a time
+    const first = (await w.call('GET', '/analytics/comments?limit=2', undefined, auth)).body;
+    assert.deepEqual(first.comments.map(c => c.text), ['c5', 'c4']);
+    const second = (await w.call('GET', '/analytics/comments?limit=2&before=' + first.next, undefined, auth)).body;
+    assert.deepEqual(second.comments.map(c => c.text), ['c3', 'c2']);
+    const third = (await w.call('GET', '/analytics/comments?limit=2&before=' + second.next, undefined, auth)).body;
+    assert.deepEqual(third.comments.map(c => c.text), ['c1']);
+    assert.equal(third.next, null);
 });
 
 test('the dashboard calls a commenter by the name they last signed with, and others by number', async () => {

@@ -137,7 +137,11 @@ export default {
                 }
 
                 if (request.method === 'GET' && url.pathname === '/analytics/comments') {
-                    return handleCommentList(env, headers);
+                    return handleCommentList(url, env, headers);
+                }
+
+                if (request.method === 'POST' && url.pathname === '/analytics/comments/bulk') {
+                    return handleCommentBulk(request, env, headers);
                 }
 
                 const commentMatch = url.pathname.match(/^\/analytics\/comments\/(\d+)$/);
@@ -276,14 +280,46 @@ async function handleCommentPost(request, env, headers) {
     return json({ comment: publicComment(row) }, 200, headers);
 }
 
-async function handleCommentList(env, headers) {
+// Newest first, a page at a time: ?before=<time>:<id> continues after the last comment of the previous page.
+async function handleCommentList(url, env, headers) {
     await ensureCommentsTable(env);
+    const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get('limit')) || 1000));
+    const [beforeTime, beforeId] = String(url.searchParams.get('before') || '').split(':').map(Number);
+    const after = Number.isFinite(beforeTime) && Number.isFinite(beforeId) && beforeTime > 0;
     const result = await env.ANALYTICS.prepare(`
-        SELECT id, video_id AS videoId, text, name, visitor_id AS visitorId, avatar_seed, created_at AS time, status
-        FROM comments ORDER BY created_at DESC, id DESC LIMIT 500
-    `).all();
-    const comments = (result.results || []).map(({ avatar_seed: seed, ...row }) => ({ ...row, guest: guestNumber(seed || String(row.id)) }));
-    return json({ comments }, 200, headers);
+        SELECT id, video_id AS videoId, text, name, visitor_id AS visitorId, avatar_seed, created_at AS time, status,
+            (ip_hash = 'author') AS author
+        FROM comments ${after ? 'WHERE created_at < ?1 OR (created_at = ?1 AND id < ?2)' : ''}
+        ORDER BY created_at DESC, id DESC LIMIT ${limit + 1}
+    `).bind(...(after ? [beforeTime, beforeId] : [])).all();
+    const rows = result.results || [];
+    const comments = rows.slice(0, limit).map(({ avatar_seed: seed, author, ...row }) =>
+        ({ ...row, guest: guestNumber(seed || String(row.id)), ...(author ? { author: true } : {}) }));
+    const last = comments[comments.length - 1];
+    return json({ comments, next: rows.length > limit && last ? `${last.time}:${last.id}` : null }, 200, headers);
+}
+
+// Hide, show or delete many comments at once: { ids: [...], action: 'hide' | 'show' | 'delete' }.
+// Deleting is permanent. D1 takes at most 100 bound values a statement, so ids go in chunks.
+async function handleCommentBulk(request, env, headers) {
+    let body;
+    try { body = await readJson(request); } catch (_) { body = null; }
+    const action = body && body.action;
+    const ids = [...new Set(Array.isArray(body && body.ids) ? body.ids.map(Number).filter(id => Number.isInteger(id) && id > 0) : [])];
+    if (!['hide', 'show', 'delete'].includes(action)) return json({ error: 'action must be hide, show or delete' }, 400, headers);
+    if (!ids.length || ids.length > 5000) return json({ error: 'send between 1 and 5000 ids' }, 400, headers);
+    await ensureCommentsTable(env);
+    const statements = [];
+    for (let i = 0; i < ids.length; i += 90) {
+        const chunk = ids.slice(i, i + 90), marks = chunk.map(() => '?').join(',');
+        statements.push(action === 'delete'
+            ? env.ANALYTICS.prepare(`DELETE FROM comments WHERE id IN (${marks})`).bind(...chunk)
+            : env.ANALYTICS.prepare(`UPDATE comments SET status = ? WHERE id IN (${marks})`).bind(action === 'hide' ? 'hidden' : 'visible', ...chunk));
+    }
+    const results = await env.ANALYTICS.batch(statements);
+    const changed = results.reduce((sum, r) => sum + Number((r.meta && r.meta.changes) || 0), 0);
+    commentsMemo = { value: null, at: 0 };
+    return json({ action, changed }, 200, headers);
 }
 
 async function handleCommentStatus(id, request, env, headers) {

@@ -14,10 +14,10 @@
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Momo+Trust+Display&display=swap" rel="stylesheet">
-    <link rel="stylesheet" href="analytics-dashboard.css?v=32">
+    <link rel="stylesheet" href="analytics-dashboard.css?v=39">
     <link rel="stylesheet" href="analytics-site.css?v=17">
-    <script defer src="analytics-select.js?v=13"></script>
-    <script defer src="analytics-dashboard.js?v=57"></script>
+    <script defer src="analytics-select.js?v=15"></script>
+    <script defer src="analytics-dashboard.js?v=66"></script>
     <script defer src="analytics-theme.js?v=2"></script>
 </head>
 <body>
@@ -83,12 +83,23 @@
 
                 </section>
                 <section class="view" id="view-comments" aria-label="Comments" hidden>
-                    <div class="section-intro"><div><h2>Visitor comments</h2><p class="comments-help">They go live as soon as they are posted. Hide one to take it off the site; you can show it again.</p></div></div>
-                    <section class="card comments-card"><div id="commentList"><p class="empty">Loading comments…</p></div></section>
+                    <section class="card comments-browser" aria-label="Browse comments">
+                        <div class="comment-tabs" id="commentTabs" role="tablist" aria-label="Which comments"><button role="tab" data-tab="visible" aria-selected="true">On the site <span class="tab-count numeric"></span></button><button role="tab" data-tab="hidden" aria-selected="false" tabindex="-1">Hidden <span class="tab-count numeric"></span></button><button role="tab" data-tab="mine" aria-selected="false" tabindex="-1">Your notes <span class="tab-count numeric"></span></button></div>
+                        <div class="comment-tools"><label class="search-field"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="7.5"/><path d="m16 16 5 5"/></svg><span class="sr-only">Search comments, names or projects</span><input id="commentSearch" type="search" placeholder="Search comments, names, projects…" autocomplete="off"><button class="search-clear" id="clearCommentSearch" type="button" aria-label="Clear search" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></label><label><span class="sr-only">Project</span><select id="commentProject"><option value="">All projects</option></select></label><button class="soft-button" id="selectComments" type="button" aria-pressed="false"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="m8 12 3 3 5-6"/></svg>Select</button></div>
+                        <div class="person-card" id="commentPerson" hidden></div>
+                        <div class="comment-context"><p id="commentCount" role="status"></p><button id="clearCommentFilters" class="text-button" type="button" hidden>Clear search</button></div>
+                        <div class="comment-list" id="commentList"><p class="empty">Loading comments…</p></div>
+                        <div class="list-footer"><button class="soft-button" id="moreComments" type="button" hidden></button></div>
+                        <p class="comments-help">Comments go live as soon as they are posted. Hiding takes one off the site and keeps it here; deleting removes it for good.</p>
+                    </section>
                 </section>
 
             </main>
         </div>
+    </div>
+    <div class="comment-dock" aria-live="polite">
+        <div class="comment-toast" id="commentToast" role="status" hidden><span id="commentToastText"></span><button class="text-button" id="commentToastUndo" type="button">Undo</button></div>
+        <div class="comment-bar" id="commentBar" role="region" aria-label="Selected comments" hidden><span id="commentBarCount" class="comment-bar-count"></span><button class="text-button" id="pickAllComments" type="button"></button><span class="comment-bar-actions"><button class="soft-button" id="bulkHide" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-2.6 3.6M6.6 6.6A13 13 0 0 0 2 12c1 2.5 5 7 10 7a9.7 9.7 0 0 0 4.4-1M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>Hide</button><button class="soft-button" id="bulkShow" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Put back</button><button class="soft-button is-danger" id="bulkDelete" type="button"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>Delete</button><button class="icon-button" id="clearPicked" type="button" aria-label="Stop selecting"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></span></div>
     </div>
     <dialog class="visit-dialog" id="visitDialog" aria-labelledby="visitHeading"><div class="dialog-top"><div><p class="eyebrow">Visitor journey</p><h2 id="visitHeading">Visitor details</h2></div><div class="drawer-actions"><button class="icon-button" id="previousGuest" aria-label="Previous visitor"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button><button class="icon-button" id="nextGuest" aria-label="Next visitor"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button><button class="icon-button" id="closeVisit" aria-label="Close visitor details"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M6 18 18 6"/></svg></button></div></div><div class="dialog-content" id="visitDetail"></div></dialog>
 </body>
