@@ -8,6 +8,9 @@
     const LOCAL = ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname);
     const WORKER = (LOCAL && (() => { try { return localStorage.getItem('reelfolio.worker'); } catch (_) { return null; } })())
         || 'https://reelsfolio-likes.vibhoresinghal.workers.dev';
+    // A trial: a comments button in the desktop button stack that shows and hides the comments, as on Instagram's
+    // web reels. Set to false to take the button away; the comments then always show.
+    const COMMENTS_TOGGLE = true;
     const NAME_KEY = 'reelfolio.comments.name';
     const MINE_KEY = 'reelfolio.comments.mine';
     const MAX = 160, NAME_MAX = 24;
@@ -525,6 +528,77 @@
     // A visitor who reaches a reel sooner asks for them then (enterColumn), so they are ready with its notes.
     if (document.readyState === 'complete') setTimeout(startLoad, 1500);
     else window.addEventListener('load', () => setTimeout(startLoad, 1500), { once: true });
+
+    // The comments button (COMMENTS_TOGGLE): under the like button on desktop. It hides the comment column and the
+    // composer on every reel until pressed again; phones keep their own button, which opens the project sheet.
+    if (COMMENTS_TOGGLE) {
+        const like = document.getElementById('likeBtn');
+        if (like) {
+            const button = document.createElement('button');
+            button.className = 'nav-arrow-btn vc-comments-btn';
+            button.type = 'button';
+            button.title = 'Hide comments';
+            button.setAttribute('aria-label', 'Hide comments');
+            button.setAttribute('aria-pressed', 'true');
+            button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+                + '<path d="M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z"/>'
+                + '<path class="vc-comments-slash" d="M4 4l16 16"/></svg>';
+            // Hiding: the pills lift away one after another from the top, the composer sinks, then the column is put
+            // away. Showing: the pills rise into place one after another, as when a reel comes on screen, and the
+            // composer follows. Done with the Web Animations API so pills in a pile (whose CSS animation is off)
+            // move with the rest.
+            const OUT = { duration: 260, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' };
+            const IN = { duration: 520, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'backwards' };
+            let running = [], token = 0;
+            const stopRunning = () => { running.forEach(a => a.cancel()); running = []; };
+            button.addEventListener('click', () => {
+                const off = !document.body.classList.contains('vc-comments-off');
+                const label = off ? 'Show comments' : 'Hide comments';
+                button.title = label;
+                button.setAttribute('aria-label', label);
+                button.setAttribute('aria-pressed', String(!off));
+                button.classList.toggle('is-off', off);
+
+                const section = document.querySelector('.video-section.active');
+                const pills = section ? [...section.querySelectorAll('.content-info-right .comment-pill')] : [];
+                const dock = section?.querySelector('.vc-dock .vc-composer');
+                const mine = ++token;
+                stopRunning();
+                document.body.classList.add('vc-comments-switching');
+                if (calm.matches || !section) {
+                    document.body.classList.toggle('vc-comments-off', off);
+                    document.body.classList.remove('vc-comments-switching');
+                    return;
+                }
+                if (off) {
+                    running = pills.map((pill, i) => pill.animate(
+                        [{ opacity: 0, transform: 'translateY(-8px) scale(0.97)' }],
+                        { ...OUT, delay: Math.min(i, ENTER_MAX) * 35 }));
+                    if (dock) running.push(dock.animate([{ opacity: 0, transform: 'translateY(10px) scale(0.98)' }], { ...OUT, duration: 300 }));
+                    const total = 260 + Math.min(pills.length - 1, ENTER_MAX) * 35;
+                    setTimeout(() => {
+                        if (mine !== token) return;
+                        document.body.classList.add('vc-comments-off');
+                        document.body.classList.remove('vc-comments-switching');
+                        stopRunning();
+                    }, total + 20);
+                } else {
+                    document.body.classList.remove('vc-comments-off');
+                    running = pills.map((pill, i) => pill.animate(
+                        [{ opacity: 0, transform: 'translateY(12px) scale(0.96)', offset: 0 }],
+                        { ...IN, delay: Math.min(i, ENTER_MAX) * 55 }));
+                    if (dock) running.push(dock.animate([{ opacity: 0, transform: 'translateY(12px) scale(0.98)', offset: 0 }], { ...IN, delay: 120 }));
+                    const total = 520 + Math.min(pills.length - 1, ENTER_MAX) * 55;
+                    setTimeout(() => {
+                        if (mine !== token) return;
+                        document.body.classList.remove('vc-comments-switching');
+                        running = [];
+                    }, total + 20);
+                }
+            });
+            like.after(button);
+        }
+    }
 
     // Keep the "time ago" labels fresh.
     setInterval(() => {

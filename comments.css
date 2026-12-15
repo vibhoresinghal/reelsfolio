@@ -12,10 +12,12 @@
 @media (min-width: 1025px) {
     .video-section:not(.landscape-mode) .content-info-right.vc-scroll {
         overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
-        padding: 30px 14px; margin: -30px -14px; box-sizing: content-box; }
+        padding: 30px 14px; margin: 0 -14px; box-sizing: content-box; }
     .content-info-right.vc-scroll::-webkit-scrollbar { display: none; }
     .video-section:not(.landscape-mode) .content-info-right.vc-scroll.vc-tall {
-        top: calc(50% - var(--desktop-reel-width) * 8 / 9);
+        /* Pulled up by its top padding (room for the pills' shadows) so the first pill lines up with the reel's top.
+           A centred column keeps no such margin: it would lift the whole column above where it belongs. */
+        top: calc(50% - var(--desktop-reel-width) * 8 / 9); margin-top: -30px;
         max-height: calc(var(--desktop-reel-width) * 16 / 9 - 112px);
         transform: translateX(50px); }
     .video-section.active:not(.landscape-mode) .content-info-right.vc-scroll.vc-tall { transform: none; }
@@ -171,3 +173,14 @@ body.desktop-immersive-mode .video-section.active .vc-dock:not(:focus-within) { 
     color: rgba(255, 255, 255, 0.92); }
 .vc-sheet-compose .comment-pill.vc-composer textarea::placeholder { color: rgba(255, 255, 255, 0.68); }
 .vc-sheet-compose .vc-composer input::placeholder { color: rgba(255, 255, 255, 0.5); }
+
+/* The comments button (COMMENTS_TOGGLE in comments.js): desktop only. Its slash shows while the comments do (press to
+   hide them); pressed, the comments step away on every reel. comments.js moves the pills; here the column and the
+   composer only switch at once while that runs, instead of waiting out their usual entrance delay. */
+.vc-comments-btn { display: none; }
+@media (min-width: 1025px) { .vc-comments-btn { display: flex; } }
+.vc-comments-btn .vc-comments-slash { transition: opacity 0.2s ease; }
+.vc-comments-btn.is-off .vc-comments-slash { opacity: 0; }
+body.vc-comments-switching .content-info-right, body.vc-comments-switching .vc-dock { transition: none !important; }
+body.vc-comments-off .content-info-right, body.vc-comments-off .vc-dock {
+    opacity: 0 !important; visibility: hidden; pointer-events: none; }
