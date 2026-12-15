@@ -1,4 +1,4 @@
-/* Visitor comments beside each reel (desktop). Read with comments.js. */
+/* Visitor comments beside the intro and each reel (desktop). Read with comments.js. */
 /* Visitor comments: the same pill, a different voice. */
 /* The visitor pills join the column's own flow, so they stack with the notes. */
 .vc-visitors { display: contents; }
@@ -10,18 +10,18 @@
    A column that fits stays centred where it always was. One that doesn't (vc-tall) runs from the reel's
    top edge down to just above the docked composer, so it uses all the room beside the reel. */
 @media (min-width: 1025px) {
-    .video-section:not(.landscape-mode) .content-info-right.vc-scroll {
+    :is(.video-section:not(.landscape-mode), .landing-section) .content-info-right.vc-scroll {
         overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
         padding: 30px 14px; margin: 0 -14px; box-sizing: content-box; }
     .content-info-right.vc-scroll::-webkit-scrollbar { display: none; }
-    .video-section:not(.landscape-mode) .content-info-right.vc-scroll.vc-tall {
+    :is(.video-section:not(.landscape-mode), .landing-section) .content-info-right.vc-scroll.vc-tall {
         /* Pulled up by its top padding (room for the pills' shadows) so the first pill lines up with the reel's top.
            A centred column keeps no such margin: it would lift the whole column above where it belongs. */
         top: calc(50% - var(--desktop-reel-width) * 8 / 9); margin-top: -30px;
         max-height: calc(var(--desktop-reel-width) * 16 / 9 - 112px);
         transform: translateX(50px); }
-    .video-section.active:not(.landscape-mode) .content-info-right.vc-scroll.vc-tall { transform: none; }
-    .video-section:not(.landscape-mode) .content-info-right.vc-scroll .comment-pill { position: sticky; top: 0; bottom: 0; }
+    :is(.video-section:not(.landscape-mode), .landing-section).active .content-info-right.vc-scroll.vc-tall { transform: none; }
+    :is(.video-section:not(.landscape-mode), .landing-section) .content-info-right.vc-scroll .comment-pill { position: sticky; top: 0; bottom: 0; }
 }
 .content-info-right.vc-scroll .comment-pill { flex-shrink: 0; will-change: scale, translate, opacity, clip-path; }
 /* A pill in the pile hides its words; only its top edge shows, as a sliver above the front pill. */
@@ -136,11 +136,11 @@
     left: calc(50% + var(--desktop-reel-width) / 2 + var(--reel-comment-gap)); width: var(--reel-side-width);
     top: calc(50% + var(--desktop-reel-width) * 8 / 9); transform: translateY(-100%) translateX(50px);
     opacity: 0; transition: all 0.6s ease-out 0.4s; }
-@media (min-width: 1025px) { .video-section:not(.landscape-mode) .vc-dock { display: block; } }
-.video-section.active .vc-dock { opacity: 1; transform: translateY(-100%); }
+@media (min-width: 1025px) { :is(.video-section:not(.landscape-mode), .landing-section) .vc-dock { display: block; } }
+:is(.video-section, .landing-section).active .vc-dock { opacity: 1; transform: translateY(-100%); }
 .vc-dock .comment-pill.vc-composer { max-width: 320px; font-size: clamp(13px, 0.8vw, 15px); line-height: 1.45; }
 body.desktop-fullscreen-mode .vc-dock { opacity: 0 !important; visibility: hidden !important; }
-body.desktop-immersive-mode .video-section.active .vc-dock:not(:focus-within) { opacity: 0.12 !important;
+body.desktop-immersive-mode :is(.video-section, .landing-section).active .vc-dock:not(:focus-within) { opacity: 0.12 !important;
     transition: opacity 1.4s cubic-bezier(0.4, 0, 0.2, 1) !important; }
 
 /* Desktop only for now: phones and tablets show the notes as before, with no visitor comments or composer. */
@@ -174,11 +174,24 @@ body.desktop-immersive-mode .video-section.active .vc-dock:not(:focus-within) { 
 .vc-sheet-compose .comment-pill.vc-composer textarea::placeholder { color: rgba(255, 255, 255, 0.68); }
 .vc-sheet-compose .vc-composer input::placeholder { color: rgba(255, 255, 255, 0.5); }
 
-/* The comments button (COMMENTS_TOGGLE in comments.js): desktop only. Its slash shows while the comments do (press to
-   hide them); pressed, the comments step away on every reel. comments.js moves the pills; here the column and the
+/* The comments button (COMMENTS_TOGGLE in comments.js): desktop only. Comments start closed (vc-comments-off); a press
+   brings them in on every reel, and its slash then shows, to say that another press hides them. comments.js moves the pills; here the column and the
    composer only switch at once while that runs, instead of waiting out their usual entrance delay. */
 .vc-comments-btn { display: none; }
+/* With comments, the button grows as the like button above it does. The two must read as a pair, so every value
+   here is the like button's (.like-btn and .like-count in index.html): change them together. */
+.nav-arrow-btn.vc-comments-btn { position: relative; flex-direction: column; gap: 0; overflow: hidden; border-radius: 24px;
+    transition: height 0.3s ease, background-color 0.2s ease, border-color 0.2s ease; }
+.nav-arrow-btn.vc-comments-btn > svg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    width: 24px; height: 24px; flex-shrink: 0; stroke: #fff; stroke-width: 1.5; transition: all 0.3s ease; }
+.nav-arrow-btn.vc-comments-btn.has-count { height: 68px; }
+.nav-arrow-btn.vc-comments-btn.has-count > svg { top: 12px; transform: translate(-50%, 0); }
+.vc-comments-count { position: absolute; left: 0; bottom: 12px; width: 100%; text-align: center; line-height: 1;
+    font-size: 12px; font-weight: 650; color: rgba(242, 247, 244, 0.92); opacity: 0; transition: opacity 0.2s ease; }
+.vc-comments-btn.has-count .vc-comments-count { opacity: 1; }
 @media (min-width: 1025px) { .vc-comments-btn { display: flex; } }
+/* Landscape reels fill the width and have no comments column, so there is nothing for the button to open. */
+.video-nav-arrows.landscape .vc-comments-btn { display: none; }
 .vc-comments-btn .vc-comments-slash { opacity: 0.55; transition: opacity 0.2s ease; }
 .vc-comments-btn .vc-comments-cut { transition: opacity 0.2s ease; }
 .vc-comments-btn.is-off .vc-comments-slash, .vc-comments-btn.is-off .vc-comments-cut { opacity: 0; }

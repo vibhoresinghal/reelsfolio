@@ -9,7 +9,7 @@
     const WORKER = (LOCAL && (() => { try { return localStorage.getItem('reelfolio.worker'); } catch (_) { return null; } })())
         || 'https://reelsfolio-likes.vibhoresinghal.workers.dev';
     // A trial: a comments button in the desktop button stack that shows and hides the comments, as on Instagram's
-    // web reels. Set to false to take the button away; the comments then always show.
+    // web reels. They start closed. Set to false to take the button away; the comments then always show.
     const COMMENTS_TOGGLE = true;
     const NAME_KEY = 'reelfolio.comments.name';
     const MINE_KEY = 'reelfolio.comments.mine';
@@ -195,7 +195,7 @@
     const STEP_UP = 9, STEP_SCALE = 0.06, BEHIND = 2, FADE_STEP = 0.3;
     function edgeEffect(column) {
         // Tall or centred: the centred column may be as tall as keeps its top level with the reel's top.
-        const section = column.closest('.video-section'), frame = section?.querySelector('.video-frame');
+        const section = column.closest(REEL), frame = section?.querySelector('.video-frame, .landing-video-frame');
         if (frame && innerWidth >= 1025) {
             const cs0 = getComputedStyle(column);
             const content = column.scrollHeight - (parseFloat(cs0.paddingTop) || 0) - (parseFloat(cs0.paddingBottom) || 0);
@@ -258,6 +258,11 @@
         });
     }
 
+    // The intro counts as a reel here: it has the same column and box, under the video id 'landing'.
+    const REEL = '.video-section, .landing-section';
+    const activeReel = () => document.querySelector('.video-section.active, .landing-section.active');
+    // Comments start closed on desktop, and come in when the visitor presses the comments button.
+    const closed = () => document.body.classList.contains('vc-comments-off');
     const threads = new Map();   // video id → { list, sync, shown: Set of comment ids }
     let fetched = null, fetchedAt = 0, loading = null;
     // This browser's own recent comments fill the gap until the fetched list catches up with them. Once the list was
@@ -289,6 +294,12 @@
     // notes and comments then enter as one list instead of the comments trailing in after the notes.
     const WAIT_MAX = 2500;
     function enterColumn(column) {
+        if (closed()) {
+            // Nothing to bring in, but have the reel's count ready for its button. The intro leaves the connection to
+            // its video and waits for the request made after the page has loaded.
+            if (!column.closest('.landing-section')) startLoad();
+            return;
+        }
         if (fetched || calm.matches) return enter([...column.querySelectorAll('.comment-pill')], 0.35);
         column.classList.add('vc-waiting');
         const started = performance.now();
@@ -317,7 +328,7 @@
             added.push(pill);
         });
         const column = thread.list.closest('.content-info-right');
-        if (added.length && !column?.classList.contains('vc-waiting') && thread.list.closest('.video-section')?.classList.contains('active')) enter(added, 0);
+        if (added.length && !column?.classList.contains('vc-waiting') && thread.list.closest(REEL)?.classList.contains('active')) enter(added, 0);
         thread.sync();
         setTimeout(thread.sync, 400);
     }
@@ -333,6 +344,7 @@
             if (fetched) (fetched[id] = fetched[id] || []).push(comment);
             threads.get(id)?.shown.add(comment.id);
         }
+        refreshCount();
         return comment;
     }
 
@@ -440,7 +452,7 @@
         let wasActive = section.classList.contains('active');
         new MutationObserver(() => {
             const active = section.classList.contains('active');
-            if (active && !wasActive) enterColumn(column);
+            if (active && !wasActive) { enterColumn(column); refreshCount(); }
             wasActive = active;
         }).observe(section, { attributes: true, attributeFilter: ['class'] });
         window.addEventListener('resize', sync);
@@ -501,7 +513,7 @@
         sheet.list.replaceChildren(...comments.map(sheetRow));
     }
     function mountSheet(container, id) {
-        if (!container || !id || id === 'landing' || id === 'landing-video') { sheet = null; return; }
+        if (!container || !id) { sheet = null; return; }
         const section = document.createElement('section');
         section.className = 'vc-sheet';
         section.setAttribute('aria-label', 'Comments');
@@ -522,7 +534,8 @@
     }
     window.ReelComments = { mountSheet };
 
-    function attachAll() { document.querySelectorAll('.video-section').forEach(attach); }
+    if (COMMENTS_TOGGLE) document.body.classList.add('vc-comments-off');
+    function attachAll() { document.querySelectorAll(REEL).forEach(attach); }
     attachAll();
     new MutationObserver(attachAll).observe(document.body, { childList: true, subtree: true });
 
@@ -535,28 +548,28 @@
             return r.json();
         })
         .catch(() => ({}))
-        .then(all => { fetched = all && typeof all === 'object' ? all : {}; threads.forEach((_, id) => fill(id)); renderSheet(); });
+        .then(all => { fetched = all && typeof all === 'object' ? all : {}; threads.forEach((_, id) => fill(id)); renderSheet(); refreshCount(); });
     // A visitor who reaches a reel sooner asks for them then (enterColumn), so they are ready with its notes.
     if (document.readyState === 'complete') setTimeout(startLoad, 1500);
     else window.addEventListener('load', () => setTimeout(startLoad, 1500), { once: true });
 
-    // The comments button (COMMENTS_TOGGLE): under the like button on desktop. It hides the comment column and the
-    // composer on every reel until pressed again; phones keep their own button, which opens the project sheet.
+    // The comments button (COMMENTS_TOGGLE): under the like button on desktop. Comments start closed; a press brings in
+    // the column and the composer, on every reel until pressed again; phones keep their own button, which opens the project sheet.
     if (COMMENTS_TOGGLE) {
         const like = document.getElementById('likeBtn');
         if (like) {
             const button = document.createElement('button');
-            button.className = 'nav-arrow-btn vc-comments-btn';
+            button.className = 'nav-arrow-btn vc-comments-btn is-off';
             button.type = 'button';
-            button.setAttribute('aria-label', 'Hide comments');
-            button.setAttribute('aria-pressed', 'true');
+            button.setAttribute('aria-label', 'Show comments');
+            button.setAttribute('aria-pressed', 'false');
             // The bubble stops short of the slash: it is drawn through a mask with a wider line cut out along the slash,
             // leaving a 1.5px gap each side. The slash is softer than the bubble. Both the slash and the cut fade when
             // comments are hidden, so the bubble closes up whole.
             button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
                 + '<mask id="vcCommentsCut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">'
                 + '<rect width="24" height="24" fill="#fff" stroke="none"/>'
-                + '<path class="vc-comments-cut" d="M4 4l16 16" stroke="#000" style="stroke: #000; stroke-width: 4.8px"/></mask>'
+                + '<path class="vc-comments-cut" d="M4 4l16 16" stroke="#000" style="stroke: #000; stroke-width: 4.5px"/></mask>'
                 + '<path mask="url(#vcCommentsCut)" d="M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z"/>'
                 + '<path class="vc-comments-slash" d="M4 4l16 16"/></svg>';
             // Hiding: the pills lift away one after another from the top, the composer sinks, then the column is put
@@ -571,13 +584,14 @@
             const settle = section => section?.querySelectorAll('.content-info-right, .vc-dock').forEach(el => getComputedStyle(el).opacity);
             const stopRunning = () => { running.forEach(a => a.cancel()); running = []; };
             button.addEventListener('click', () => {
-                const off = !document.body.classList.contains('vc-comments-off');
+                const off = !closed();
+                if (!off) startLoad();   // pressed before the comments were asked for
                 const label = off ? 'Show comments' : 'Hide comments';
-                button.setAttribute('aria-label', label);
+                button.setAttribute('aria-label', label); refreshCount();
                 button.setAttribute('aria-pressed', String(!off));
                 button.classList.toggle('is-off', off);
 
-                const section = document.querySelector('.video-section.active');
+                const section = activeReel();
                 const pills = section ? [...section.querySelectorAll('.content-info-right .comment-pill')] : [];
                 const dock = section?.querySelector('.vc-dock .vc-composer');
                 const mine = ++token;
@@ -620,8 +634,27 @@
                     }, total + 20);
                 }
             });
+            const count = document.createElement('span');
+            count.className = 'vc-comments-count';
+            count.setAttribute('aria-hidden', 'true');
+            button.appendChild(count);
             like.after(button);
+            refreshCount();
         }
+    }
+
+    // How many comments the reel on screen has, under the comments button, as the like button shows its likes: with
+    // comments hidden by default, the number is what invites a visitor to open them. The button grows to fit it.
+    function refreshCount() {
+        const button = document.querySelector('.vc-comments-btn');
+        if (!button) return;
+        const id = activeReel()?.dataset.videoId;
+        const n = id && fetched ? commentsFor(id).length : 0;
+        const label = n > 999 ? `${(n / 1000).toFixed(n < 10000 ? 1 : 0).replace(/\.0$/, '')}k` : String(n);
+        if (n) button.querySelector('.vc-comments-count').textContent = label;
+        button.classList.toggle('has-count', n > 0);
+        const base = button.getAttribute('aria-label').replace(/ \(\d+.*\)$/, '');
+        button.setAttribute('aria-label', n ? `${base} (${n} ${n === 1 ? 'comment' : 'comments'})` : base);
     }
 
     // Keep the "time ago" labels fresh.

@@ -30,7 +30,7 @@
     <script defer src="animation-visibility.js"></script>
     <script defer src="volume-control.js?v=5"></script>
     <script defer src="contact-capsule.js?v=8"></script>
-    <script defer src="comments.js?v=24"></script>
+    <script defer src="comments.js?v=27"></script>
     <link rel="stylesheet" href="case-popup.css?v=8">
     <script defer src="case-popup.js?v=11"></script>
 
@@ -403,7 +403,7 @@
             body.desktop-immersive-mode .control-bar,
             body.desktop-immersive-mode .video-nav-arrows,
             body.desktop-immersive-mode .video-section.active .content-info-left,
-            body.desktop-immersive-mode .video-section.active .content-info-right {
+            body.desktop-immersive-mode :is(.video-section, .landing-section).active .content-info-right {
                 opacity: 0.12 !important;
                 transition: opacity 1.4s cubic-bezier(0.4, 0, 0.2, 1) !important;
             }
@@ -1307,7 +1307,7 @@
             z-index: 10;
         }
 
-        .video-section.active .content-info-right {
+        :is(.video-section, .landing-section).active .content-info-right {
             opacity: 1;
             transform: translateY(-50%) translateX(0);
         }
@@ -2433,7 +2433,7 @@
                 width: var(--reel-side-width);
             }
 
-            .video-section:not(.landscape-mode) .content-info-right {
+            :is(.video-section:not(.landscape-mode), .landing-section) .content-info-right {
                 right: auto;
                 left: calc(50% + var(--desktop-reel-width) / 2 + var(--reel-comment-gap));
                 width: var(--reel-side-width);
@@ -2445,7 +2445,7 @@
                 overflow-wrap: break-word;
             }
 
-            .video-section:not(.landscape-mode) .comment-pill {
+            :is(.video-section:not(.landscape-mode), .landing-section) .comment-pill {
                 max-width: 320px;
                 font-size: clamp(13px, 0.8vw, 15px);
                 line-height: 1.45;
@@ -3696,7 +3696,7 @@
     </style>
     <link rel="stylesheet" href="volume-control.css?v=5">
     <link rel="stylesheet" href="contact-capsule.css?v=16">
-    <link rel="stylesheet" href="comments.css?v=24">
+    <link rel="stylesheet" href="comments.css?v=27">
     <link rel="stylesheet" href="dither-background.css?v=15">
 </head>
 
@@ -4430,6 +4430,7 @@
                         </div>
                     </div>
                     </div>
+                    <div class="content-info-right"></div>
                 </div>
             `;
 
@@ -7009,6 +7010,7 @@
                 if (!vid) return null;
                 if (vid === 'landing-video' || vid === 'landing') {
                     return {
+                        id: 'landing',
                         title: videosData.landingSection.name,
                         description: videosData.landingSection.bio,
                         comments: [],

@@ -64,6 +64,9 @@ Keep these when changing the page:
   The sheet opens beside a shrunken video; dragged or scrolled up it rises over the video to 90% of the
   screen, and while the keyboard is up the sheet stays raised with the composer resting on the keys (`fitKeyboard` in `index.html`). Tablets between the two layouts show none. Avatars are 22 coolshapes outlines (MIT, credited in the file) drawn
   in the page's dither, picked by name or by the visitor's analytics id.
+- The intro has comments too, under the video id `landing`.
+- On desktop comments start closed: the comments button under the like button shows how many the reel has and
+  brings them in, on every reel until pressed again. Landscape reels have no comments column, so no button.
 - The worker (`cloudflare-worker.js`) keeps them in D1, table `comments`. `GET /comments/all` serves every reel's
   visible comments in one request; `POST /comments` posts one, live at once. The worker caps length, refuses
   links and repeats, allows three a minute and twenty a day per address (kept only as a salted hash; set the
