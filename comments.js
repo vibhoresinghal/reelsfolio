@@ -548,7 +548,6 @@
             const button = document.createElement('button');
             button.className = 'nav-arrow-btn vc-comments-btn';
             button.type = 'button';
-            button.title = 'Hide comments';
             button.setAttribute('aria-label', 'Hide comments');
             button.setAttribute('aria-pressed', 'true');
             button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
@@ -558,14 +557,16 @@
             // away. Showing: the pills rise into place one after another, as when a reel comes on screen, and the
             // composer follows. Done with the Web Animations API so pills in a pile (whose CSS animation is off)
             // move with the rest.
-            const OUT = { duration: 260, easing: 'cubic-bezier(0.4, 0, 1, 1)', fill: 'forwards' };
+            const OUT = { duration: 280, easing: 'cubic-bezier(0.4, 0, 0.6, 1)', fill: 'forwards' };
             const IN = { duration: 520, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'backwards' };
             let running = [], token = 0;
+            // Reading a computed value makes the browser apply the classes just set, so a transition switched back
+            // on afterwards starts from where things now stand and has nothing to animate.
+            const settle = section => section?.querySelectorAll('.content-info-right, .vc-dock').forEach(el => getComputedStyle(el).opacity);
             const stopRunning = () => { running.forEach(a => a.cancel()); running = []; };
             button.addEventListener('click', () => {
                 const off = !document.body.classList.contains('vc-comments-off');
                 const label = off ? 'Show comments' : 'Hide comments';
-                button.title = label;
                 button.setAttribute('aria-label', label);
                 button.setAttribute('aria-pressed', String(!off));
                 button.classList.toggle('is-off', off);
@@ -583,25 +584,31 @@
                 }
                 if (off) {
                     running = pills.map((pill, i) => pill.animate(
-                        [{ opacity: 0, transform: 'translateY(-8px) scale(0.97)' }],
+                        [{ opacity: 0, transform: 'translateY(-14px)' }],
                         { ...OUT, delay: Math.min(i, ENTER_MAX) * 35 }));
                     if (dock) running.push(dock.animate([{ opacity: 0, transform: 'translateY(10px) scale(0.98)' }], { ...OUT, duration: 300 }));
-                    const total = 260 + Math.min(pills.length - 1, ENTER_MAX) * 35;
+                    const total = Math.max(300, 280 + Math.max(0, Math.min(pills.length - 1, ENTER_MAX)) * 35); // the composer takes 300ms
                     setTimeout(() => {
                         if (mine !== token) return;
+                        // Hide the column while its transition is still off, and let the browser take that in
+                        // before the transition comes back. Otherwise the column runs its own slow fade (0.6s after
+                        // 0.4s) from fully shown, and the pills, just let go, flash back for it.
                         document.body.classList.add('vc-comments-off');
-                        document.body.classList.remove('vc-comments-switching');
+                        settle(section);
                         stopRunning();
+                        document.body.classList.remove('vc-comments-switching');
                     }, total + 20);
                 } else {
                     document.body.classList.remove('vc-comments-off');
+                    settle(section);
                     running = pills.map((pill, i) => pill.animate(
                         [{ opacity: 0, transform: 'translateY(12px) scale(0.96)', offset: 0 }],
                         { ...IN, delay: Math.min(i, ENTER_MAX) * 55 }));
                     if (dock) running.push(dock.animate([{ opacity: 0, transform: 'translateY(12px) scale(0.98)', offset: 0 }], { ...IN, delay: 120 }));
-                    const total = 520 + Math.min(pills.length - 1, ENTER_MAX) * 55;
+                    const total = 520 + Math.max(0, Math.min(pills.length - 1, ENTER_MAX)) * 55;
                     setTimeout(() => {
                         if (mine !== token) return;
+                        settle(section);
                         document.body.classList.remove('vc-comments-switching');
                         running = [];
                     }, total + 20);
