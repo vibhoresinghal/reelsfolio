@@ -34,27 +34,35 @@
 /* The name line, with the comment's heart at its end. When it is tight "ago" goes first, then the end
    of a long name; the count and the heart stay. */
 .vc-visitor-body, .vc-sheet-comment .info-panel-comment-text { flex: 1; }
-.vc-meta-line { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.vc-meta-line { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .vc-meta-line .vc-visitor-meta { flex: 1; min-width: 0; display: flex; white-space: pre; }
 .vc-meta-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .vc-meta-line .vc-meta-soft { flex: none; }
 .vc-meta-line .vc-meta-time { flex: 0 1000 auto; min-width: 3.4em; overflow: hidden; text-overflow: ellipsis; }
-.vc-like { position: relative; flex: none; display: flex; align-items: center; gap: 4px; margin: -2px -2px -2px 0; padding: 0; border: 0; background: none;
-    color: rgba(244, 239, 230, 0.6); font: 600 11px/1 Inter, system-ui, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer;
+/* Before it is liked the heart is as quiet as the time beside the name. Heart and number are sized as one: the heart
+   draws a little taller than the digits (9.5px to their 8px), and its line is as thick as their stems. It hangs from
+   the number's baseline, not the middle of the line: at real size a browser rounds text to whole pixels, so anything
+   centred beside it ends up off by most of one. --vc-drop is how far the heart's box reaches below that baseline for
+   its middle to meet the digits' middle: 0.493 x the heart's size - 0.364 x the font's. Digits keep their own widths, so a 1 does not stand apart. */
+.vc-like { --vc-heart: 12.5px; --vc-drop: calc(var(--vc-heart) * 0.493 - 0.364em);
+    position: relative; flex: none; display: flex; align-items: baseline; gap: 3px; margin: -2px -1px -2px 0; padding: 0; border: 0; background: none;
+    color: rgba(244, 239, 230, 0.32); font: 500 11px/1 Inter, system-ui, sans-serif; cursor: pointer;
     touch-action: manipulation; user-select: none; -webkit-user-select: none; -webkit-tap-highlight-color: transparent; transition: color 0.2s ease; }
-.vc-like::after { content: ''; position: absolute; inset: -13px; }   /* a finger-sized target around a small heart */
-.vc-like svg { display: block; width: 15px; height: 15px; overflow: visible; transition: transform 0.16s cubic-bezier(0.3, 0.7, 0.3, 1); }
+.vc-like::after { content: ''; position: absolute; inset: -15px; }   /* a finger-sized target around a small heart */
+.vc-like svg { display: block; width: var(--vc-heart); height: var(--vc-heart); margin-top: -4px; position: relative; top: var(--vc-drop); overflow: visible; transition: transform 0.16s cubic-bezier(0.3, 0.7, 0.3, 1); }
 .vc-like:active svg { transform: scale(0.78); transition-duration: 0.07s; }
 .vc-like:focus-visible { outline: 2px solid #fff; outline-offset: 4px; border-radius: 6px; }
-.vc-like-line { fill: none; stroke: currentColor; stroke-width: 2.1; stroke-linejoin: round; transition: opacity 0.12s ease; }
+.vc-like-line { fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; transition: opacity 0.12s ease; }
 .vc-like-fill { transform: scale(0); transform-origin: 12px 12.4px; transition: transform 0.2s cubic-bezier(0.5, 0, 0.8, 0.4); }
 .vc-like.is-on { color: #ff8fae; }
 .vc-like.is-on .vc-like-line { opacity: 0; transition-delay: 0.06s; }
-.vc-like.is-on .vc-like-fill { transform: scale(1); transition: transform 0.42s cubic-bezier(0.3, 1.9, 0.5, 1); }
+.vc-like.is-on .vc-like-fill { transform: scale(1.06); transition: transform 0.42s cubic-bezier(0.3, 1.9, 0.5, 1); }
 .vc-like-count { position: relative; display: block; overflow: hidden; text-align: right; }
 .vc-like-count b { display: block; font-weight: inherit; }
+/* No likes yet: an empty line keeps the baseline, so the heart does not move when the first number arrives. */
+.vc-like-count:empty::before, .vc-like-count b:empty::before { content: '\200b'; }
 .vc-like-count .is-old { position: absolute; right: 0; top: 0; }
-@media (hover: hover) { .vc-like:hover { color: rgba(255, 250, 242, 0.95); } .vc-like.is-on:hover { color: #ffb0c5; }
+@media (hover: hover) { .vc-like:hover { color: rgba(255, 250, 242, 0.85); } .vc-like.is-on:hover { color: #ffb0c5; }
     .vc-like:hover:not(:active) svg { transform: scale(1.1); } }
 .comment-pill > .vc-blush, .vc-sheet-comment > .vc-blush { position: absolute; inset: 0; z-index: 0; width: 100%; height: 100%; pointer-events: none; image-rendering: pixelated; }
 
@@ -181,7 +189,7 @@ body.desktop-immersive-mode :is(.video-section, .landing-section).active .vc-doc
 .vc-sheet .vc-visitor-meta { font-size: 12px; }
 .vc-sheet .vc-meta-line { margin-bottom: 2px; }
 /* Bigger for a thumb. The ripple runs past the row to the sheet's edge, and fades out above and below it. */
-.vc-sheet .vc-like { font-size: 12px; gap: 5px; } .vc-sheet .vc-like svg { width: 18px; height: 18px; } .vc-sheet .vc-like::after { inset: -13px -14px; }
+.vc-sheet .vc-like { --vc-heart: 15px; font-size: 13px; gap: 4px; } .vc-sheet .vc-like::after { inset: -16px; }
 .vc-sheet-comment { position: relative; } .vc-sheet-comment > :not(.vc-blush) { position: relative; z-index: 1; }
 .vc-sheet-comment > .vc-blush { inset: -16px; width: calc(100% + 32px); height: calc(100% + 32px);
     -webkit-mask: linear-gradient(transparent, #000 26px, #000 calc(100% - 26px), transparent); mask: linear-gradient(transparent, #000 26px, #000 calc(100% - 26px), transparent); }
