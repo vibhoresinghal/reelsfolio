@@ -702,8 +702,8 @@
             opacity: 1;
         }
 
-        /* Flying Heart Animation */
-        .flying-heart {
+        /* The big heart a double tap on the video brings up, where it was tapped */
+        .tap-heart {
             position: fixed;
             pointer-events: none;
             z-index: 9999;
@@ -5948,9 +5948,8 @@
                 void likeBtn.offsetWidth;
                 likeBtn.classList.add('pulse');
 
-                // Flying heart + burst, while dither fills the button beneath them
+                // Dither fills the button while a small burst plays around the heart
                 fillLikeButton(true, true);
-                createFlyingHeart(likeBtn);
                 createLikeBurst(likeBtn);
 
                 // Haptic feedback for mobile
@@ -6073,55 +6072,6 @@
                 likeDotsFrame = t < 1 ? requestAnimationFrame(step) : 0;
             };
             likeDotsFrame = requestAnimationFrame(step);
-        }
-
-        function createFlyingHeart(button) {
-            const rect = button.getBoundingClientRect();
-            const svgIcon = button.querySelector('svg');
-            const iconRect = svgIcon ? svgIcon.getBoundingClientRect() : rect;
-
-            const centerX = iconRect.left + iconRect.width / 2;
-            const centerY = iconRect.top + iconRect.height / 2;
-
-            const flyingHeart = document.createElement('div');
-            flyingHeart.className = 'flying-heart';
-            flyingHeart.innerHTML = `<svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" style="width: 100%; height: 100%; fill: url(#heartGradient); stroke: url(#strokeGradient); stroke-width: 3; paint-order: fill stroke; clip-path: url(#heartClip);">
-                <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"></path>
-            </svg>`;
-
-            Object.assign(flyingHeart.style, {
-                left: `${centerX}px`,
-                top: `${centerY}px`,
-                width: '28px',
-                height: '28px',
-                opacity: '0'
-            });
-
-            document.body.appendChild(flyingHeart);
-
-            // GSAP settings for an organic, curved float away
-            const xDrift = (Math.random() - 0.5) * 60;
-            const yDrift = - (80 + Math.random() * 50);
-            const rot = (Math.random() - 0.5) * 45;
-
-            const tl = gsap.timeline({
-                onComplete: () => {
-                    if (flyingHeart.parentNode) flyingHeart.remove();
-                }
-            });
-
-            tl.fromTo(flyingHeart,
-                { opacity: 0.8, scale: 0.5, x: 0, y: 0, rotation: 0 },
-                { opacity: 1, scale: 1.2, x: xDrift * 0.3, y: yDrift * 0.3, rotation: rot * 0.5, duration: 0.3, ease: "back.out(1.5)" }
-            ).to(flyingHeart, {
-                opacity: 0,
-                scale: 0.8,
-                x: xDrift,
-                y: yDrift,
-                rotation: rot,
-                duration: 0.7,
-                ease: "power2.out"
-            });
         }
 
         function createLikeBurst(button) {
@@ -6884,7 +6834,7 @@
             }
 
             const heart = document.createElement('div');
-            heart.className = 'flying-heart';
+            heart.className = 'tap-heart';
             heart.innerHTML = _dtHeartSVG;
 
             Object.assign(heart.style, {
