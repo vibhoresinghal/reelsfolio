@@ -30,7 +30,7 @@
     <script defer src="animation-visibility.js"></script>
     <script defer src="volume-control.js?v=5"></script>
     <script defer src="contact-capsule.js?v=8"></script>
-    <script defer src="comments.js?v=27"></script>
+    <script defer src="comments.js?v=28"></script>
     <link rel="stylesheet" href="case-popup.css?v=8">
     <script defer src="case-popup.js?v=11"></script>
 
@@ -609,8 +609,29 @@
         .nav-arrow-btn.like-btn.liked {
             opacity: 1;
             background:
-                radial-gradient(ellipse at 72% 12%, rgba(255, 224, 183, 0.14), transparent 58%),
-                linear-gradient(180deg, #3e2832 0%, #241720 100%);
+                radial-gradient(ellipse at 24% 0%, rgba(255, 243, 225, 0.16), transparent 62%),
+                linear-gradient(165deg, #33262d 0%, #1c141a 100%);
+        }
+
+        /* A liked button is filled with dither, drawn by fillLikeButton(): the dots rise from its foot and stay. */
+        .like-btn .like-dots {
+            position: absolute;
+            inset: 0;
+            z-index: 0;
+            width: 100%;
+            height: 100%;
+            border-radius: inherit;
+            pointer-events: none;
+            image-rendering: pixelated;
+        }
+
+        .nav-arrow-btn.like-btn > svg,
+        .like-btn .like-count {
+            z-index: 1;
+        }
+
+        .video-nav-arrows .like-btn.liked .like-count {
+            color: #ffd3de;
         }
 
         .nav-arrow-btn.like-btn.liked svg path {
@@ -3696,7 +3717,7 @@
     </style>
     <link rel="stylesheet" href="volume-control.css?v=5">
     <link rel="stylesheet" href="contact-capsule.css?v=16">
-    <link rel="stylesheet" href="comments.css?v=27">
+    <link rel="stylesheet" href="comments.css?v=28">
     <link rel="stylesheet" href="dither-background.css?v=15">
 </head>
 
@@ -5883,6 +5904,7 @@
             if (isCurrentlyLiked) {
                 // === UNLIKE ===
                 likeBtn.classList.remove('liked');
+                fillLikeButton(false, true);
                 delete userLikes[videoId];
 
                 const currentCount = parseInt(likeCount.textContent) || 0;
@@ -5926,7 +5948,8 @@
                 void likeBtn.offsetWidth;
                 likeBtn.classList.add('pulse');
 
-                // Flying heart + burst
+                // Flying heart + burst, while dither fills the button beneath them
+                fillLikeButton(true, true);
                 createFlyingHeart(likeBtn);
                 createLikeBurst(likeBtn);
 
@@ -5994,6 +6017,62 @@
                 console.warn('Failed to load likes from server:', error);
             }
             return null;
+        }
+
+        // The liked button's dither: pressed, dots rise from its foot like a drink being poured, with a small swell
+        // that settles; they stay, thinning towards the heart. Arriving at a liked reel just shows them. The dots are
+        // the page's own 2px ones, as in the glow on a liked comment (drawBlush in comments.js).
+        const LIKE_DOT = 2, LIKE_FILL_MS = 1100;
+        const LIKE_BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];
+        let likeDots = null, likeDotsFrame = 0;
+        function drawLikeDots(canvas, t) {
+            const W = Math.ceil(canvas.clientWidth / LIKE_DOT), H = Math.ceil(canvas.clientHeight / LIKE_DOT);
+            if (!W || !H) return;
+            if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+            const ctx = canvas.getContext('2d'), image = ctx.createImageData(W, H), data = image.data;
+            const risen = (1 - Math.pow(1 - t, 2)) * H * 1.28;
+            for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+                const surface = H - risen + Math.sin(x * 0.42 + t * 9) * 2.2 * (1 - t);
+                const crest = Math.max(0, 1 - Math.abs(y - surface - 3) / 4) * (1 - t);
+                const stays = (0.02 + 0.66 * Math.pow(y / H, 1.5)) * Math.min(1, Math.max(0, (y - surface) / 5));
+                const bright = crest > 0.3;
+                if ((bright ? crest : stays) <= (LIKE_BAYER[(y % 4) * 4 + (x % 4)] + 0.5) / 16) continue;
+                const i = (y * W + x) * 4;
+                data[i] = bright ? 255 : 240; data[i + 1] = bright ? 130 : 60; data[i + 2] = bright ? 164 : 104;
+                data[i + 3] = 255 * (bright ? 0.7 : 0.1 + 0.26 * (y / H));
+            }
+            ctx.putImageData(image, 0, 0);
+        }
+        // The button grows when it gets its first like, so settled dots are drawn again for its new height.
+        const likeDotsSize = window.ResizeObserver && new ResizeObserver(() => { if (likeDots && !likeDotsFrame) drawLikeDots(likeDots, 1); });
+        function fillLikeButton(liked, pressed) {
+            const button = document.getElementById('likeBtn');
+            if (!button || (!pressed && liked === Boolean(likeDots))) return;
+            const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+            cancelAnimationFrame(likeDotsFrame);
+            likeDotsFrame = 0;
+            const old = likeDots;
+            likeDots = null;
+            likeDotsSize?.disconnect();
+            if (old) {
+                if (liked || !pressed || calm) old.remove();
+                else old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: 'ease-out', fill: 'forwards' }).onfinish = () => old.remove();
+            }
+            if (!liked) return;
+            const canvas = likeDots = document.createElement('canvas');
+            canvas.className = 'like-dots';
+            canvas.setAttribute('aria-hidden', 'true');
+            button.prepend(canvas);
+            likeDotsSize?.observe(canvas);
+            if (!pressed || calm) { drawLikeDots(canvas, 1); return; }
+            let start = 0;
+            const step = now => {
+                start = start || now;
+                const t = Math.min(1, (now - start) / LIKE_FILL_MS);
+                drawLikeDots(canvas, t);
+                likeDotsFrame = t < 1 ? requestAnimationFrame(step) : 0;
+            };
+            likeDotsFrame = requestAnimationFrame(step);
         }
 
         function createFlyingHeart(button) {
@@ -6148,6 +6227,7 @@
             } else {
                 likeBtn.classList.remove('liked');
             }
+            fillLikeButton(Boolean(userLikes[videoId]), false);
 
             // Get count from cache first
             let count = likesCache[videoId];
