@@ -114,15 +114,42 @@
         }).catch(() => {});
     } catch (_) { /* no Web Crypto: the placeholder seed stands */ }
 
-    // Vibhore's own comments carry his VS mark (as in the contact capsule) and say "Author" in place of a time.
+    // Vibhore's own comments carry his VS mark (as in the contact capsule) with a gold seal on its edge, and say
+    // "Author" in place of a time. The seal has eight round lobes, after X's gold badge, lit from the top left in X's gold;
+    // its rounded check is cut out of it, and comments.css cuts a gap out of the mark around it, so both show the
+    // pill behind them rather than a painted ring.
+    const SEAL = (() => {
+        let d = '';
+        for (let k = 0; k <= 96; k++) {
+            const t = k / 96 * Math.PI * 2, r = 8.6 + 2 * Math.pow(Math.abs(Math.cos(4 * t)), 0.55);
+            d += (k ? 'L' : 'M') + (12 + r * Math.cos(t + Math.PI / 8)).toFixed(2) + ' ' + (12 + r * Math.sin(t + Math.PI / 8)).toFixed(2);
+        }
+        return d + 'Z';
+    })();
+    const GOLD = [['0', '#f6e45a'], ['0.45', '#e6b43a'], ['1', '#c47f0c']];   // bright yellow into amber
+    let sealCount = 0;
+    function authorTick() {
+        const id = `vc-seal-${sealCount++}`;
+        const stops = GOLD.map(([at, colour]) => `<stop offset="${at}" stop-color="${colour}"/>`).join('');
+        return `<svg class="vc-author-tick" viewBox="0 0 24 24" aria-hidden="true"><defs>`
+            + `<linearGradient id="${id}-g" x1="0.15" y1="0.1" x2="0.85" y2="0.95">${stops}</linearGradient>`
+            + `<mask id="${id}-m"><path d="${SEAL}" fill="#fff"/><path d="M7.4 12.4l3.1 3.1 6-6.5" stroke="#000" stroke-width="2.1" fill="none" stroke-linecap="round" stroke-linejoin="round"/></mask>`
+            + `</defs><rect width="24" height="24" fill="url(#${id}-g)" mask="url(#${id}-m)"/></svg>`;
+    }
     function avatarInto(icon, comment) {
-        if (comment.author) { icon.classList.add('vc-author-mark'); icon.textContent = 'VS'; }
+        if (comment.author) { icon.classList.add('vc-author-mark'); icon.textContent = 'VS'; icon.insertAdjacentHTML('beforeend', authorTick()); }
         else icon.innerHTML = avatar(seedFor(comment));
     }
     function metaFor(comment) {
         const meta = document.createElement('span');
         meta.className = 'vc-visitor-meta';
-        if (comment.author) { meta.textContent = `${comment.name || 'Vibhore'} · Author`; return meta; }
+        if (comment.author) {
+            const label = document.createElement('span');
+            label.className = 'vc-author-label';
+            label.textContent = ' · Author';
+            meta.append(comment.name || 'Vibhore', label);
+            return meta;
+        }
         meta.dataset.name = comment.name || 'Visitor';
         meta.dataset.time = comment.time;
         meta.textContent = `${meta.dataset.name} · ${ago(comment.time)}`;
