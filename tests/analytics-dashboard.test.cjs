@@ -340,7 +340,22 @@ test('case study activity reads as plain sentences',()=>{
 });
 test('funnel steps are shares of all visits and survive an empty period',()=>{
     const app=dashboard();
-    const steps=JSON.parse(app.run("JSON.stringify(funnelSteps({visits:10,watched:6,read:2,reached:1}))"));
-    assert.deepEqual(steps.map(s=>[s.label,s.n,s.share]),[['Visited',10,100],['Watched a project',6,60],['Opened a case study',2,20],['Clicked resume or contact',1,10]]);
+    const steps=JSON.parse(app.run("JSON.stringify(funnelSteps({visits:10,watched:6,liked:3,commented:1,read:2,reached:1}))"));
+    assert.deepEqual(steps.map(s=>[s.label,s.n,s.share]),[['Visited',10,100],['Watched a project',6,60],['Liked a project',3,30],['Left a comment',1,10],['Opened a case study',2,20],['Clicked resume or contact',1,10]]);
     assert.equal(JSON.parse(app.run("JSON.stringify(funnelSteps(undefined))"))[1].share,0);
+});
+test('site comments leave out the author, deleted ones and other periods',()=>{
+    const app=dashboard();
+    const now=Date.now();
+    app.run(`range='7d'; comments=[
+        {id:1,videoId:'t1v1',time:${now},status:'visible'},
+        {id:2,videoId:'landing-video',time:${now},status:'visible'},
+        {id:3,videoId:'t1v1',time:${now},status:'visible',author:true},
+        {id:4,videoId:'t1v1',time:${now},status:'hidden'},
+        {id:5,videoId:'t1v1',time:${now - 10*86400000},status:'visible'}
+    ];`);
+    assert.equal(app.run("siteComments().length"),2);
+    assert.equal(app.run("siteComments(periodStart(),Infinity,'landing').length"),1);
+    assert.equal(app.run("siteComments(previousStart(),periodStart()).length"),1);
+    assert.equal(app.run("commentsChange()"),100);
 });

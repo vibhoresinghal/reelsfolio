@@ -247,10 +247,16 @@ function overviewStory(o, sources, projects) {
 // Shared two-line row: name and count on top; the bar and its share in a
 // fixed column below, so every bar ends at the same point.
 // One visitor row, shared by the Overview's latest visitors and the Visitors tab.
+// Comments a visitor left, newest first (the author's own are never a visitor's).
+function commentsBy(visitorId) { return visitorId ? (comments || []).filter(c => !c.author && c.visitorId === visitorId) : []; }
+function commentBadge(visitorId) {
+    const n = commentsBy(visitorId).length;
+    return n ? `<span class="visitor-comments" title="${n === 1 ? 'Left a comment' : `Left ${n} comments`}">${icon('comment')}${number(n)}<span class="sr-only"> ${n === 1 ? 'comment' : 'comments'}</span></span>` : '';
+}
 function visitorRow(group, visits) {
         const s=visits[0] || group.latest, count=group.visits.length;
         const source=sourceLabel(s.referrer,s.landing_path), device=[s.os||s.device,s.browser].filter(Boolean).join(' / ')||'Device not reported';
-        return `<button class="visit-card visit-line" data-session="${esc(group.key)}" aria-haspopup="dialog">${browserBadge(s.browser,s.os)}<span class="visit-line-main"><span class="visit-top"><span class="visit-line-title"><strong>${esc(guestName(group))}</strong><span class="visit-meta">${esc(source)} · ${esc(device)}</span>${activeGuestBadge(group)}</span><time class="visit-when numeric" title="${esc(stamp(s.started_at))}">${esc(shortWhen(s.started_at))}</time></span><span class="visit-bottom"><span class="visit-line-watched"><span class="visit-line-text">${esc(watchedList(visits))}</span>${visitorLikes(visits)}</span>${count>1?`<span class="visit-count numeric" title="${number(count)} visits">${icon('repeat')}${number(count)}<span class="sr-only"> visits</span></span>`:''}</span></span><span class="arrow">${icon('chevron-right')}</span></button>`;
+        return `<button class="visit-card visit-line" data-session="${esc(group.key)}" aria-haspopup="dialog">${browserBadge(s.browser,s.os)}<span class="visit-line-main"><span class="visit-top"><span class="visit-line-title"><strong>${esc(guestName(group))}</strong><span class="visit-meta">${esc(source)} · ${esc(device)}</span>${activeGuestBadge(group)}</span><time class="visit-when numeric" title="${esc(stamp(s.started_at))}">${esc(shortWhen(s.started_at))}</time></span><span class="visit-bottom"><span class="visit-line-watched"><span class="visit-line-text">${esc(watchedList(visits))}</span>${visitorLikes(visits)}${commentBadge(group.key)}</span>${count>1?`<span class="visit-count numeric" title="${number(count)} visits">${icon('repeat')}${number(count)}<span class="sr-only"> visits</span></span>`:''}</span></span><span class="arrow">${icon('chevron-right')}</span></button>`;
 }
 // Compact time for list rows: the time today, the weekday this week, else the date.
 function shortWhen(ts) {
@@ -266,7 +272,7 @@ function shareRow({tag='div', attrs='', mark, label, count, unit, unitIcon, shar
 }
 function sourceRows(sources, limit = Infinity) {
     const total = sources.reduce((sum,r)=>sum+(Number(r.n)||0),0);
-    return sources.slice(0, limit).map(r=>{const label=trafficLabel(r.label);return shareRow({tag:'button',attrs:`data-source="${esc(label)}" aria-label="View visitors from ${esc(label)}"`,mark:channelIcon(label),label,count:number(r.n),unit:Number(r.n)===1?'visit':'visits',unitIcon:'visitors',share:total?r.n/total*100:0,drill:true});}).join('');
+    return sources.slice(0, limit).map(r=>{const label=trafficLabel(r.label);return shareRow({tag:'button',attrs:`data-source="${esc(label)}" aria-label="View visitors from ${esc(label)}"`,mark:channelIcon(label),label,count:number(r.n),unit:Number(r.n)===1?'visit':'visits',unitIcon:'enter',share:total?r.n/total*100:0,drill:true});}).join('');
 }
 function watchedList(visits) {
     const ids = [...new Set(visits.flatMap(visit=>visit.path||[]).map(canonicalClip))];
@@ -317,7 +323,8 @@ function projectsData() {
     } else {
         for (const project of map.values()) project.likes = null;
     }
-    return [...map.values()].map(p => ({...p, average:p.views > 0 && present(p.seconds) ? p.seconds / p.views : null}));
+    if (comments) for (const c of siteComments()) if (c.videoId) get(canonicalClip(c.videoId));
+    return [...map.values()].map(p => ({...p, average:p.views > 0 && present(p.seconds) ? p.seconds / p.views : null, comments: comments ? siteComments(periodStart(), Infinity, p.id).length : null}));
 }
 // How far visits got, as steps: each bar is its share of all visits in the period.
 function funnelSteps(funnel) {
@@ -325,6 +332,8 @@ function funnelSteps(funnel) {
     return [
         {label:'Visited', icon:'enter', n:visits},
         {label:'Watched a project', icon:'play', n:Number(funnel?.watched) || 0},
+        {label:'Liked a project', icon:'heart', n:Number(funnel?.liked) || 0},
+        {label:'Left a comment', icon:'comment', n:Number(funnel?.commented) || 0},
         {label:'Opened a case study', icon:'document', n:Number(funnel?.read) || 0},
         {label:'Clicked resume or contact', icon:'pointer', n:Number(funnel?.reached) || 0}
     ].map(step => ({...step, share: visits ? Math.min(100, step.n / visits * 100) : 0}));
@@ -332,7 +341,7 @@ function funnelSteps(funnel) {
 function renderFunnel(funnel) {
     const steps = funnelSteps(funnel);
     $('funnelCard').hidden = !funnel;
-    $('funnel').innerHTML = steps[0].n ? steps.map(s=>shareRow({mark:icon(s.icon),label:s.label,count:metricNumber(s.n),unit:s.n===1?'visit':'visits',unitIcon:'visitors',share:s.share})).join('') : '<p class="empty">No visits in this period</p>';
+    $('funnel').innerHTML = steps[0].n ? steps.map(s=>shareRow({mark:icon(s.icon),label:s.label,count:metricNumber(s.n),unit:s.n===1?'visit':'visits',unitIcon:'enter',share:s.share})).join('') : '<p class="empty">No visits in this period</p>';
 }
 // Case studies opened from a reel. The card stays out of the way until there is one to show.
 function caseNote(row) {
@@ -349,15 +358,47 @@ function renderCases(rows) {
         return shareRow({mark:icon('document'),label:r.label||clipName(r.videoId),count:metricNumber(r.opens),unit:Number(r.opens)===1?'open':'opens',unitIcon:'pointer',share:total?r.opens/total*100:0}) + (note ? `<p class="case-note">${esc(note)}</p>` : '');
     }).join('');
 }
+// How watch time per person changed, from the changes in watch time and in people.
+function perPersonChange(d) {
+    if (!present(d.watch) || !present(d.visitors) || Number(d.visitors) <= -100) return null;
+    return Math.round(((1 + Number(d.watch) / 100) / (1 + Number(d.visitors) / 100) - 1) * 1000) / 10;
+}
+// The three newest comments on the site, each opening that person's comments.
+function renderLatestComments() {
+    const card = $('latestCommentsCard'); if (!card) return;
+    const latest = (comments || []).filter(c => !c.author && c.status !== 'hidden').slice(0, 3);
+    card.hidden = !latest.length;
+    $('latestComments').innerHTML = latest.map(c => `<button class="preview-row latest-comment" data-open-person="${esc(commenterKey(c))}">${commenterMark(c)}<span class="latest-comment-main"><span class="comment-head"><strong>${esc(commenterLabel(c))}</strong><span class="comment-dot" aria-hidden="true">·</span>${esc(PROJECT_SHORT[canonicalClip(c.videoId)] || clipName(c.videoId))}<span class="comment-dot" aria-hidden="true">·</span><time title="${esc(stamp(c.time))}">${esc(shortWhen(c.time))}</time></span><span class="latest-comment-text">${esc(c.text)}</span></span><span class="arrow">${icon('chevron-right')}</span></button>`).join('');
+}
+function openCommentsFor(key) {
+    commentPerson = key; commentTab = 'visible'; resetCommentPaging();
+    if (currentView !== 'comments') setView('comments'); else renderComments();
+}
+function likesInPeriod() {
+    if (range === 'all') return totalLikes === null ? null : Object.values(totalLikes).reduce((sum, n) => sum + (Number(n) || 0), 0);
+    return Array.isArray(overview?.newLikes) ? overview.newLikes.reduce((sum, row) => sum + (Number(row.n) || 0), 0) : null;
+}
+function commentsChange() {
+    const before = previousStart();
+    if (!comments || before === null) return null;
+    const previous = siteComments(before, periodStart()).length;
+    return previous ? Math.round((siteComments().length - previous) / previous * 100) : null;
+}
+// Likes or comments beside a watched project, in a fixed slot so every bar still ends at the same point.
+function watchExtra(symbol, n, what) {
+    return `<span class="watch-extra numeric" title="${n ? `${number(n)} ${what}` : `No ${what}`}">${Number(n) > 0 ? icon(symbol) + number(n) : ''}</span>`;
+}
 function renderOverview() {
     const o = overview, d = o.deltas || {};
     const metrics = [
         ['People', metricNumber(o.visitors), d.visitors, `${number(o.visits)} recorded visits`, 'visits'],
         ['Watch time', esc(watchLabel(o.watchSeconds)), d.watch, 'Across reported projects', 'projects'],
-        ['Per visit', esc(watchLabel(present(o.avgSessionMs) ? o.avgSessionMs / 1000 : null)), d.avgSession, 'Average time from first to last recorded event', 'visits'],
+        ['Watch per person', esc(watchLabel(o.visitors > 0 && present(o.watchSeconds) ? o.watchSeconds / o.visitors : null)), perPersonChange(d), 'Watch time divided by the people who visited', 'projects'],
+        ['Likes', metricNumber(likesInPeriod()), d.likes, range === 'all' ? 'Likes on every project' : 'New likes on projects', 'projects:likes'],
+        ['Comments', comments ? number(siteComments().length) : '…', commentsChange(), 'Visitors’ comments on the site', 'comments'],
         ['Link clicks', metricNumber(o.outboundTotal), d.outbound, 'Resume, socials & project links', 'traffic']
     ];
-    $('kpis').innerHTML = metrics.map(([label,value,change,caption,view]) => `<button class="metric" data-go="${view}" title="${esc(caption)}"><p class="metric-label">${label}</p><span class="metric-action">${icon('arrow-up-right')}</span><strong class="metric-value numeric">${value}</strong>${delta(change)}</button>`).join('');
+    $('kpis').innerHTML = metrics.map(([label,value,change,caption,view]) => `<button class="metric" data-go="${view.split(':')[0]}"${view.includes(':') ? ` data-sort="${view.split(':')[1]}"` : ''} title="${esc(caption)}"><p class="metric-label">${label}</p><span class="metric-action">${icon('arrow-up-right')}</span><strong class="metric-value numeric">${value}</strong>${delta(change)}</button>`).join('');
     $('overviewSubtitle').textContent = o.visitors > 0 ? `${number(o.visitors)} recognized browsers visited your portfolio in this period.` : 'No visitors recorded in this period yet.';
     renderChart();
     const outbound = new Map((o.outbound || []).map(r=>[String(r.label).toLowerCase(),r]));
@@ -376,7 +417,8 @@ function renderOverview() {
     const watched = projectsData().filter(p=>p.seconds>0).sort((a,b)=>b.seconds-a.seconds);
     $('overviewStory').innerHTML = overviewStory(o, sources, watched.filter(p=>p.id!=='landing').concat(watched.filter(p=>p.id==='landing')));
     const top = watched.slice(0,5);
-    $('topProjects').innerHTML = top.length ? top.map(p=>`<button class="preview-row watch-row" data-project="${esc(p.id)}" aria-label="${esc(clipName(p.id))}: ${esc(watchLabel(p.seconds))} watched, ${metricNumber(p.views)} ${Number(p.views)===1?'view':'views'}">${projectMark(p.id)}<span class="watch-main"><span class="watch-top"><span class="watch-name">${esc(clipName(p.id))}</span><span class="watch-time numeric">${esc(watchLabel(p.seconds))}</span></span><span class="watch-bottom"><span class="bar-track"><span class="bar-fill" style="--share:${p.seconds/top[0].seconds*100}%"></span></span><span class="watch-views numeric" title="Views">${icon('eye')}${metricNumber(p.views)}</span></span></span></button>`).join('') : '<p class="empty">No project activity</p>';
+    $('topProjects').innerHTML = top.length ? top.map(p=>`<button class="preview-row watch-row" data-project="${esc(p.id)}" aria-label="${esc(clipName(p.id))}: ${esc(watchLabel(p.seconds))} watched, ${metricNumber(p.views)} ${Number(p.views)===1?'view':'views'}">${projectMark(p.id)}<span class="watch-main"><span class="watch-top"><span class="watch-name">${esc(clipName(p.id))}</span><span class="watch-time numeric">${esc(watchLabel(p.seconds))}</span></span><span class="watch-bottom"><span class="bar-track"><span class="bar-fill" style="--share:${p.seconds/top[0].seconds*100}%"></span></span><span class="watch-views numeric" title="Views">${icon('eye')}${metricNumber(p.views)}</span>${watchExtra('heart', p.likes, 'likes')}${watchExtra('comment', p.comments, 'comments')}</span></span></button>`).join('') : '<p class="empty">No project activity</p>';
+    renderLatestComments();
     $('recentVisitors').innerHTML = guestGroups().slice(0,4).map(group=>visitorRow(group, group.visits)).join('') || '<p class="empty">No visitors</p>';
     if (sessionsLoading || sessionsError) $('recentVisitors').innerHTML = `<p class="empty is-reserved" role="status">${sessionsLoading ? 'Loading visitors…' : esc(sessionsError)}</p>`;
 
@@ -398,25 +440,44 @@ function chartTicks() {
     const count = Math.min(n, n <= 8 ? n : 5);
     return [...new Set(Array.from({length:count},(_,i)=>Math.round(i*(n-1)/(count-1))))];
 }
+// A curve through every point that never overshoots them (monotone cubic), so flat days stay flat.
+function smoothPath(points) {
+    const f = n => n.toFixed(2), n = points.length;
+    if (n < 3) return points.map((p,i)=>`${i?'L':'M'}${f(p.x)},${f(p.y)}`).join(' ');
+    const dx = [], m = [], t = [];
+    for (let i = 0; i < n - 1; i++) { dx[i] = points[i+1].x - points[i].x; m[i] = (points[i+1].y - points[i].y) / dx[i]; }
+    t[0] = m[0]; t[n-1] = m[n-2];
+    for (let i = 1; i < n - 1; i++) t[i] = m[i-1] * m[i] <= 0 ? 0 : 3 * (dx[i-1] + dx[i]) / ((2*dx[i] + dx[i-1]) / m[i-1] + (dx[i] + 2*dx[i-1]) / m[i]);
+    let d = `M${f(points[0].x)},${f(points[0].y)}`;
+    for (let i = 0; i < n - 1; i++) { const a = points[i], b = points[i+1], h = dx[i] / 3; d += ` C${f(a.x+h)},${f(a.y+t[i]*h)} ${f(b.x-h)},${f(b.y-t[i+1]*h)} ${f(b.x)},${f(b.y)}`; }
+    return d;
+}
 function renderChart() {
     chartDays = fillDays(overview.daily || []);
     const span = PREVIOUS_SPAN[range], earlier = span && previousDaily && new Map(previousDaily.map(r=>[r.day,Number(r.n)||0]));
     chartDays.forEach(d=>{ if(earlier){const date=new Date(d.day+'T00:00:00');date.setDate(date.getDate()-span);d.prev=earlier.get(dateKey(date))||0;} });
     const max = Math.max(1,...chartDays.map(d=>Math.max(d.n,d.prev||0)));
     const points = chartDays.map((d,i)=>({x:chartDays.length===1?250:10+i*480/(chartDays.length-1),y:145-d.n/max*125}));
-    const path = points.map((p,i)=>`${i?'L':'M'}${p.x.toFixed(2)},${p.y.toFixed(2)}`).join(' ');
-    const prevPath = earlier ? chartDays.map((d,i)=>`${i?'L':'M'}${points[i].x.toFixed(2)},${(145-d.prev/max*125).toFixed(2)}`).join(' ') : '';
-    $('chart').innerHTML = `<div class="chart-readout" id="chartReadout" aria-live="polite"></div><div class="chart-frame"><svg class="chart-plot" id="chartPlot" viewBox="0 0 500 160" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop class="chart-fill-stop chart-fill-top" stop-color="#b2c795" stop-opacity=".18"/><stop class="chart-fill-stop" offset="1" stop-color="#b2c795" stop-opacity="0"/></linearGradient></defs><path class="chart-grid" d="M0 20H500M0 82H500M0 145H500" stroke="#304735" stroke-width="1" stroke-dasharray="3 5" fill="none"/><path d="${path}L${points.at(-1).x},160L${points[0].x},160Z" fill="url(#chartFill)"/>${prevPath?`<path class="chart-prev" d="${prevPath}" fill="none" stroke-width="1.5" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`:''}<path class="chart-line" d="${path}" fill="none" stroke="#b2c795" stroke-width="2.5" vector-effect="non-scaling-stroke"/><line class="chart-guide" id="chartGuide" y1="15" y2="145" stroke="#bacda1" stroke-width="1" stroke-dasharray="3 4" opacity=".35"/><circle class="chart-dot" id="chartDot" r="4" fill="#e3e7cc" stroke="#13261b" stroke-width="2"/></svg><div class="chart-y" aria-hidden="true"><span style="top:${20/160*100}%">${number(max)}</span>${max>1&&max%2===0?`<span style="top:${82/160*100}%">${number(max/2)}</span>`:''}<span style="top:${145/160*100}%">0</span></div></div><div class="chart-axis">${chartTicks().map(i=>`<span>${esc(chartDays[i].label)}</span>`).join('')}</div>${span?`<div class="chart-legend${prevPath?'':' is-pending'}" aria-hidden="true"><span class="is-now">This period</span><span class="is-prev">${esc(comparedWith().replace(/^the /,'The '))}</span></div>`:''}<label class="sr-only chart-helper" for="chartSlider">${chartDays.length>1?'Tap or hover to explore · Arrow keys when focused':'Today\u2019s recorded visitors'}</label><input class="chart-slider" id="chartSlider" type="range" min="0" max="${chartDays.length-1}" value="${chartDays.length-1}" step="1" ${chartDays.length===1?'disabled':''}>`;
+    const path = smoothPath(points);
+    const hasEarlier = earlier && chartDays.some(d => d.prev > 0);
+    const prevPath = hasEarlier ? smoothPath(chartDays.map((d,i)=>({x:points[i].x,y:145-d.prev/max*125}))) : '';
+    $('chart').innerHTML = `<div class="chart-readout" id="chartReadout" aria-live="polite"></div><div class="chart-frame"><svg class="chart-plot" id="chartPlot" viewBox="0 0 500 160" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop class="chart-fill-stop chart-fill-top" stop-color="#b2c795" stop-opacity=".18"/><stop class="chart-fill-stop" offset="1" stop-color="#b2c795" stop-opacity="0"/></linearGradient></defs><path class="chart-grid" d="M0 20H500M0 82H500M0 145H500" stroke="#304735" stroke-width="1" stroke-dasharray="3 5" fill="none" vector-effect="non-scaling-stroke"/><path d="${path}L${points.at(-1).x},160L${points[0].x},160Z" fill="url(#chartFill)"/>${prevPath?`<path class="chart-prev" d="${prevPath}" fill="none" stroke-width="1.5" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`:''}<path class="chart-line" d="${path}" fill="none" stroke="#b2c795" stroke-width="2.5" vector-effect="non-scaling-stroke"/><line class="chart-guide" id="chartGuide" y1="15" y2="145" stroke="#bacda1" stroke-width="1" stroke-dasharray="3 4" opacity=".35" vector-effect="non-scaling-stroke"/></svg><span class="chart-dot" id="chartDot" aria-hidden="true"></span><div class="chart-y" aria-hidden="true"><span style="top:${20/160*100}%">${number(max)}</span>${max>1&&max%2===0?`<span style="top:${82/160*100}%">${number(max/2)}</span>`:''}<span style="top:${145/160*100}%">0</span></div></div><div class="chart-axis">${chartTicks().map(i=>`<span>${esc(chartDays[i].label)}</span>`).join('')}</div>${span?`<div class="chart-legend${prevPath?'':earlier?' is-none':' is-pending'}" aria-hidden="true"><span class="is-now">This period</span><span class="is-prev">${esc(comparedWith().replace(/^the /,'The '))}</span></div>`:''}<label class="sr-only chart-helper" for="chartSlider">${chartDays.length>1?'Tap or hover to explore · Arrow keys when focused':'Today\u2019s recorded visitors'}</label><input class="chart-slider" id="chartSlider" type="range" min="0" max="${chartDays.length-1}" value="${chartDays.length-1}" step="1" ${chartDays.length===1?'disabled':''}>`;
     function selectDay(index) {
         const i = Math.max(0,Math.min(points.length-1,index)), p = points[i], d = chartDays[i];
         $('chartReadout').innerHTML = `<strong class="numeric">${number(d.n)}</strong><span>${d.n===1?'visit':'visits'} on ${esc(d.label)}</span>${d.prev!=null?`<span class="readout-prev">${number(d.prev)} ${span===7?'a week':'30 days'} earlier</span>`:''}`;
         $('chartGuide').setAttribute('x1',p.x); $('chartGuide').setAttribute('x2',p.x);
-        $('chartDot').setAttribute('cx',p.x); $('chartDot').setAttribute('cy',p.y);
+        $('chartDot').style.left = `calc(${p.x/500} * (100% - var(--chart-gutter, 24px)))`; $('chartDot').style.top = `${p.y/160*100}%`;
         $('chartSlider').value = i; $('chartSlider').setAttribute('aria-valuetext',`${d.label}: ${d.n} visitors`);
     }
     $('chartSlider').oninput = e=>selectDay(Number(e.target.value));
     $('chartPlot').onpointermove = $('chartPlot').onpointerdown = e=>{const rect=e.currentTarget.getBoundingClientRect();selectDay(Math.round((e.clientX-rect.left)/rect.width*(points.length-1)));};
     selectDay(chartDays.length-1);
+}
+// Visitor comments on a project in the chosen period, linking to them in Comments.
+function projectComments(id) {
+    if (!comments) return '<span class="cell-muted">…</span>';
+    const n = siteComments(periodStart(), Infinity, id).length;
+    return n ? `<button class="cell-link" data-project-comments="${esc(id)}" aria-label="${number(n)} ${n === 1 ? 'comment' : 'comments'} on ${esc(clipName(id))}"><span class="cell-icon">${icon('comment')}</span>${number(n)}</button>` : `<span class="cell-muted"><span class="cell-icon">${icon('comment')}</span>0</span>`;
 }
 function renderProjects() {
     const likesLabel = range === 'all' ? 'Total likes' : 'New likes';
@@ -427,8 +488,8 @@ function renderProjects() {
     const key = $('projectSort').value, rows = projectsData().sort((a,b)=>key === 'website' ? (PROJECT_ORDER.includes(a.id)?PROJECT_ORDER.indexOf(a.id):999)-(PROJECT_ORDER.includes(b.id)?PROJECT_ORDER.indexOf(b.id):999) : (b[key]??-1)-(a[key]??-1));
     const secondsTotal = rows.reduce((sum,p)=>sum+(p.seconds||0),0);
     const headings = document.querySelectorAll('.project-table thead th');
-    headings.forEach((th,i)=> { if (i === {views:1,likes:2,seconds:3,average:4}[key]) th.setAttribute('aria-sort','descending'); else th.removeAttribute('aria-sort'); });
-    $('projects').innerHTML = rows.length ? rows.map((p,i)=>`<tr data-project="${esc(p.id)}"><th scope="row"><button class="project-name" data-project="${esc(p.id)}"><span class="rank">${String(i+1).padStart(2,'0')}</span>${projectMark(p.id)}<span><strong>${esc(clipName(p.id))}</strong>${projectCategory(p.id)!==clipName(p.id)?`<small>${esc(projectCategory(p.id))}</small>`:''}</span></button></th><td data-label="Views" title="Views"><span class="cell-icon">${icon('eye')}</span>${metricNumber(p.views)}</td><td data-label="${likesLabel}" title="${range === 'all' ? 'Lifetime total shown on the website' : 'Recorded like actions in this period, before subtracting unlikes'}"><span class="project-likes${p.likes ? ' has-likes' : ''}">${icon('heart')}${metricNumber(p.likes)}</span></td><td data-label="Watch time">${esc(watchLabel(p.seconds))}</td><td data-label="Watch / view" title="Watch time per view"><span class="cell-icon">${icon('timer')}</span>${esc(watchLabel(p.average))}</td><td class="share-cell" data-label="Watch share">${present(p.seconds) && secondsTotal ? Math.round(p.seconds/secondsTotal*100)+'%' : '—'}<div class="bar-track"><div class="bar-fill" style="--share:${secondsTotal?(p.seconds||0)/secondsTotal*100:0}%"></div></div></td></tr>`).join('') : '<tr><td colspan="6"><div class="empty">No project activity</div></td></tr>';
+    headings.forEach((th,i)=> { if (i === {views:1,likes:2,seconds:3,average:4,comments:5}[key]) th.setAttribute('aria-sort','descending'); else th.removeAttribute('aria-sort'); });
+    $('projects').innerHTML = rows.length ? rows.map((p,i)=>`<tr data-project="${esc(p.id)}"><th scope="row"><button class="project-name" data-project="${esc(p.id)}"><span class="rank">${String(i+1).padStart(2,'0')}</span>${projectMark(p.id)}<span><strong>${esc(clipName(p.id))}</strong>${projectCategory(p.id)!==clipName(p.id)?`<small>${esc(projectCategory(p.id))}</small>`:''}</span></button></th><td data-label="Views" title="Views"><span class="cell-icon">${icon('eye')}</span>${metricNumber(p.views)}</td><td data-label="${likesLabel}" title="${range === 'all' ? 'Lifetime total shown on the website' : 'Recorded like actions in this period, before subtracting unlikes'}"><span class="project-likes${p.likes ? ' has-likes' : ''}">${icon('heart')}${metricNumber(p.likes)}</span></td><td data-label="Watch time">${esc(watchLabel(p.seconds))}</td><td data-label="Watch / view" title="Watch time per view"><span class="cell-icon">${icon('timer')}</span>${esc(watchLabel(p.average))}</td><td data-label="Comments" title="Comments on the site in this period">${projectComments(p.id)}</td><td class="share-cell" data-label="Watch share">${present(p.seconds) && secondsTotal ? Math.round(p.seconds/secondsTotal*100)+'%' : '—'}<div class="bar-track"><div class="bar-fill" style="--share:${secondsTotal?(p.seconds||0)/secondsTotal*100:0}%"></div></div></td></tr>`).join('') : '<tr><td colspan="6"><div class="empty">No project activity</div></td></tr>';
 }
 const ACTIVE_WINDOW_MS = 2 * 60 * 1000;
 function guestIsActive(group, now = Date.now()) {
@@ -472,7 +533,9 @@ function filteredGuests() {
         // Device, project and source must describe the same visit, not unrelated
         // visits from one browser. The drawer still preserves the full history.
         const matching = matchingVisits(group);
-        if (!matching.length || (type==='returning' && !returningGuest(group)) || (type==='active' && !guestIsActive(group))) return false;
+        if (!matching.length || (type==='returning' && !returningGuest(group)) || (type==='active' && !guestIsActive(group))
+            || (type==='watched' && !matching.some(s=>(s.path||[]).length)) || (type==='liked' && !likedProjects(matching).length)
+            || (type==='commented' && !commentsBy(group.key).length)) return false;
         const text = [guestName(group), ...matching.flatMap(s=>[s.device,s.os,s.browser,sourceLabel(s.referrer,s.landing_path),...(s.path||[]).map(clipName)])].join(' ').toLowerCase();
         return !query || text.includes(query);
     });
@@ -499,12 +562,16 @@ function projectChips(ids) {
         (unique.length > 2 ? '<span class="project-more">+' + (unique.length-2) + ' more</span>' : '');
 }
 
-function visitorLikes(visits) {
+// Projects these visits left liked (their latest reaction to each).
+function likedProjects(visits) {
     const latest=new Map();
     for(const reaction of visits.flatMap(visit=>visit.reactions||[]).sort((a,b)=>a.ts-b.ts || Number(a.eventId)-Number(b.eventId))) {
         latest.set(canonicalClip(reaction.videoId),reaction.liked);
     }
-    const liked=[...latest].filter(([,value])=>value).map(([id])=>id);
+    return [...latest].filter(([,value])=>value).map(([id])=>id);
+}
+function visitorLikes(visits) {
+    const liked=likedProjects(visits);
     if(!liked.length)return '';
     return `<span class="visitor-likes" title="${esc('Latest recorded reactions in matching visits: '+liked.map(clipName).join(', '))}">${icon('heart')}${number(liked.length)}<span class="sr-only"> ${liked.length===1?'like':'likes'}</span></span>`;
 }
@@ -520,15 +587,25 @@ function renderVisits() {
     window.AnalyticsSelect?.sync();
     $('clearSearch').hidden = !$('visitorSearch').value;
     const all = guestGroups(), guests = filteredGuests(), visible = guests.slice(0,guestVisible);
-    $('visitorSummary').innerHTML = [[all.length,'Visitors','visitors'],[all.filter(returningGuest).length,'Returning visitors','refresh'],[sessions.length,'Recorded visits','enter']].map(([n,label,symbol])=>`<div><span class="summary-label">${icon(symbol)}${label}</span><strong class="numeric">${number(n)}</strong></div>`).join('');
+    renderVisitorTabs();
     $('visitorColumnLabel').textContent = projectFilter || sourceFilter || $('deviceFilter').value ? 'Visitor / latest matching visit' : 'Visitor / last visit';
     $('visitCount').textContent = `${number(guests.length)} ${guests.length===1?'visitor':'visitors'}${guests.length!==all.length?' matched':''}`;
     $('filterChips').innerHTML = [[projectFilter,'project',clipName(projectFilter)],[sourceFilter,'source',sourceFilter]].filter(([value])=>value).map(([,key,label])=>`<button class="filter-chip" data-clear="${key}" aria-label="Remove ${key} filter: ${esc(label)}">${esc(label)} ${icon('close')}</button>`).join('');
     $('clearFilters').hidden = !projectFilter && !sourceFilter && !$('deviceFilter').value && !$('visitType').value && !$('visitorSearch').value;
-    $('visits').innerHTML = visible.length ? visible.map(group=>visitorRow(group, matchingVisits(group))).join('') : `<div class="empty"><strong>${all.length?'No visitors match these filters':'No visits recorded yet'}</strong>${all.length?'<br><button class="soft-button" data-clear="all">Clear filters</button>':''}</div>`;
+    let day = '';
+    $('visits').innerHTML = visible.length ? visible.map(group=>{ const visits = matchingVisits(group), label = dayLabel((visits[0] || group.latest).started_at); const head = label !== day ? `<h3 class="visit-day">${esc(label)}</h3>` : ''; day = label; return head + visitorRow(group, visits); }).join('') : `<div class="empty"><strong>${all.length?'No visitors match these filters':'No visits recorded yet'}</strong>${all.length?'<br><button class="soft-button" data-clear="all">Clear filters</button>':''}</div>`;
     $('loadMore').hidden = guestVisible>=guests.length;
 
     $('visitScope').textContent = `Showing ${number(visible.length)} of ${number(guests.length)} visitors · newest first`;
+}
+// Visitor tabs: the same split as Comments, each counting under the current search, device, project and source.
+const VISITOR_TABS = [['', 'Everyone'], ['watched', 'Watched something'], ['returning', 'Returning'], ['liked', 'Liked'], ['commented', 'Commented'], ['active', 'Active now']];
+function renderVisitorTabs() {
+    const type = $('visitType').value, counts = {};
+    for (const [key] of VISITOR_TABS) { $('visitType').value = key; counts[key] = filteredGuests().length; }
+    $('visitType').value = type;
+    $('visitorTabs').innerHTML = VISITOR_TABS.filter(([key]) => key !== 'active' || counts.active || type === 'active')
+        .map(([key, label]) => `<button role="tab" data-visitor-tab="${key}" aria-selected="${key === type}" tabindex="${key === type ? 0 : -1}">${key === 'active' ? '<span class="live-dot" aria-hidden="true"></span>' : ''}${label} <span class="tab-count numeric">${number(counts[key])}</span></button>`).join('');
 }
 function renderAll() { renderOverview(); renderProjects(); renderVisits(); renderComments(); }
 function listParams(offset=0) { return new URLSearchParams({range,excludeLocal:excludeLocal?'1':'0',limit:String(PAGE),offset:String(offset),tz:String(new Date().getTimezoneOffset())}); }
@@ -587,7 +664,7 @@ async function loadBoard() {
                 } else { sessions=result.value.sessions||[];totalVisits=Number(result.value.total)||0; }
                 if(overview){renderOverview();renderVisits();}
             }),
-            likesRequest.then(likes=>{if(controller===boardController && overview){totalLikes=likes;renderProjects();}}),
+            likesRequest.then(likes=>{if(controller===boardController && overview){totalLikes=likes;renderProjects();if(range==='all')renderOverview();}}),
             // The worker has no prior-period daily series, so read a longer range
             // and keep only the earlier days. A failure simply hides the line.
             (PREVIOUS_SPAN[range] ? api(`/analytics/overview?range=${range==='7d'?'30d':'all'}&tz=${new Date().getTimezoneOffset()}&excludeLocal=${excludeLocal?'1':'0'}`,controller.signal)
@@ -738,6 +815,16 @@ async function fetchDetail(id) {
         $('retryDetail').onclick=()=>fetchDetail(id);
     } finally {clearTimeout(timeout);}
 }
+// The top of a visitor's panel: what they did across every visit, and what they wrote.
+function guestOverview(group) {
+    const visits = group.visits, first = visits[visits.length - 1];
+    const projects = new Set(visits.flatMap(s => (s.path || []).map(canonicalClip)));
+    const theirs = commentsBy(group.key);
+    const liked = likedProjects(visits);
+    const facts = [['Visits', number(visits.length)], ['First came', shortWhen(first.started_at)], ['Projects', number(projects.size)], ['Likes', number(liked.length)], ['Comments', number(theirs.length)]];
+    const list = theirs.slice(0, 3).map(c => `<li class="${c.status === 'hidden' ? 'is-deleted' : ''}"><p>${esc(c.text)}</p><span>${esc(PROJECT_SHORT[canonicalClip(c.videoId)] || clipName(c.videoId))} · ${esc(shortWhen(c.time))}${c.status === 'hidden' ? ' · Deleted' : ''}</span></li>`).join('');
+    return `<section class="guest-overview" aria-label="Across all their visits"><p class="eyebrow">${visits.length > 1 ? `Across ${number(visits.length)} visits` : 'Their visit'}</p><dl class="guest-facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd class="numeric">${esc(v)}</dd></div>`).join('')}</dl>${projects.size ? `<p class="guest-projects">${[...projects].map(id => `<span class="project-chip">${projectMark(id)}<span>${esc(PROJECT_SHORT[id] || clipName(id))}</span></span>`).join('')}</p>` : ''}${theirs.length ? `<div class="guest-comments"><div class="guest-comments-head"><h3>What they wrote</h3><button class="text-button" data-open-person="${esc(group.key)}">${theirs.length > 3 ? `All ${number(theirs.length)} in Comments` : 'Open in Comments'}</button></div><ul>${list}</ul></div>` : ''}</section>`;
+}
 function openGuest(id, mode='push') {
     const group=guestGroups().find(guest=>guest.key===id);
     if(!group)return;
@@ -747,7 +834,7 @@ function openGuest(id, mode='push') {
     const index=drawerKeys.indexOf(id);
     $('previousGuest').disabled=index<=0; $('nextGuest').disabled=index<0||index>=drawerKeys.length-1;
     const count=group.visits.length, initial=(currentView==='visits' ? matchingVisits(group)[0] : null) || group.latest;
-    $('visitDetail').innerHTML=`<section class="guest-history" aria-label="Visitor history" ${count>1?'':'hidden'}>${count>1 && currentView==='visits' && (projectFilter||sourceFilter||$('deviceFilter').value) ? '' : ''}${activeGuestBadge(group)}${count>1?`<label class="session-label" for="guestSession">Visit history</label><select id="guestSession">${group.visits.map((s,i)=>`<option value="${esc(s.id)}" ${s.id===initial.id?'selected':''}>${esc(stamp(s.started_at))} · ${esc(sessionDuration(s))}${i===0?' · Latest':''}</option>`).join('')}</select>`:''}</section><div id="sessionDetail" aria-live="polite"></div>`;
+    $('visitDetail').innerHTML=guestOverview(group)+`<section class="guest-history" aria-label="Visitor history" ${count>1?'':'hidden'}>${count>1 && currentView==='visits' && (projectFilter||sourceFilter||$('deviceFilter').value) ? '' : ''}${activeGuestBadge(group)}${count>1?`<label class="session-label" for="guestSession">Visit history</label><select id="guestSession">${group.visits.map((s,i)=>`<option value="${esc(s.id)}" ${s.id===initial.id?'selected':''}>${esc(stamp(s.started_at))} · ${esc(sessionDuration(s))}${i===0?' · Latest':''}</option>`).join('')}</select>`:''}</section><div id="sessionDetail" aria-live="polite"></div>`;
     if (!$('visitDialog').open) $('visitDialog').showModal();
     window.AnalyticsSelect?.enhance($('visitDetail'));
     document.body.classList.add('detail-open'); $('visitDialog').scrollTop=0;
@@ -777,9 +864,9 @@ function readRoute() {
     excludeLocal=p.get('excludeLocal')!=='0';
     range=['today','7d','30d','all'].includes(p.get('range'))?p.get('range'):'7d';
     $('deviceFilter').value=['phone','desktop','tablet'].includes(p.get('device'))?p.get('device'):'';
-    $('visitType').value=['returning','active'].includes(p.get('type'))?p.get('type'):'';
+    $('visitType').value=['watched','returning','liked','commented','active'].includes(p.get('type'))?p.get('type'):'';
     $('visitorSearch').value=p.get('q')||'';projectFilter=p.get('project')||'';sourceFilter=p.get('source')?trafficLabel(p.get('source')):'';
-    $('projectSort').value=['website','seconds','views','average','likes'].includes(p.get('sort'))?p.get('sort'):'seconds';
+    $('projectSort').value=['website','seconds','views','average','likes','comments'].includes(p.get('sort'))?p.get('sort'):'seconds';
     window.AnalyticsSelect?.sync();
     setPeriod();setView(Object.hasOwn(viewMeta,url.hash.slice(1))?url.hash.slice(1):'overview',false,false);syncNavLinks();
 }
@@ -811,10 +898,20 @@ async function loadComments() {
             next = body.next;
         }
         comments = all;
+        if (overview) { renderOverview(); renderProjects(); renderVisits(); }
         const ids = new Set(comments.map(c => Number(c.id)));
         for (const id of pickedComments) if (!ids.has(id)) pickedComments.delete(id);
     } catch (error) { if (error.auth) return reportError(error); commentsError = error.message; }
     renderComments();
+}
+// Visitors' comments on the site between two times (the author's own and deleted ones left out).
+function siteComments(from = periodStart(), to = Infinity, id = '') {
+    return (comments || []).filter(c => !c.author && c.status !== 'hidden' && Number(c.time) >= from && Number(c.time) < to && (!id || canonicalClip(c.videoId) === id));
+}
+// The period before this one, for comparing: the same length, ending where this one starts.
+function previousStart() {
+    const start = periodStart(), span = range === 'today' ? 1 : PREVIOUS_SPAN[range];
+    return span ? start - span * 86400000 : null;
 }
 function periodStart() {
     if (range === 'all') return 0;
@@ -959,7 +1056,7 @@ function renderComments() {
     list.innerHTML = html + '</div>';
     const left = shown.length - commentLimit;
     $('moreComments').hidden = left <= 0;
-    $('moreComments').textContent = `Show ${number(Math.min(COMMENT_PAGE, left))} more`;
+    if (left > 0) $('moreComments').textContent = `Show ${number(Math.min(COMMENT_PAGE, left))} more`;
 }
 
 // The toast: what just happened, with Undo. One at a time; a new one replaces the old.
@@ -1110,7 +1207,7 @@ async function unlock(secret) {
     if(!await loadBoard())return;
     try {localStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem(TOKEN_KEY);($('remember').checked?localStorage:sessionStorage).setItem(TOKEN_KEY,token);} catch(_) {}
     $('gate').hidden=true; $('app').hidden=false; $('tokenInput').value='';
-    if(currentView==='comments')loadComments();
+    loadComments();
 }
 function lockRoom() {
     boardController?.abort();boardController=null;dismissDetail();
@@ -1123,7 +1220,7 @@ window.AnalyticsSelect?.enhance();
 $('clearSearch').onclick=e=>{e.preventDefault();$('visitorSearch').value='';updateVisitorFilters();$('visitorSearch').focus();};
 $('gateForm').onsubmit=async e=>{e.preventDefault();$('unlockBtn').disabled=true;$('unlockBtn').textContent='Opening...';$('gateError').textContent='';try{await unlock($('tokenInput').value);}catch(error){$('gateError').textContent=error.message;}finally{$('unlockBtn').disabled=false;$('unlockBtn').innerHTML='Open dashboard '+icon('arrow-right');}};
 $('excludeLocal').onclick=()=>{excludeLocal=!excludeLocal;syncTrafficScope();writeRoute();loadBoard().catch(reportError);};
-$('refreshBtn').onclick=$('retryBtn').onclick=()=>{loadBoard().catch(reportError);if(currentView==='comments')loadComments();};
+$('refreshBtn').onclick=$('retryBtn').onclick=()=>{loadBoard().catch(reportError);loadComments();};
 $('lockBtn').onclick=$('lockMobile').onclick=lockRoom;
 document.querySelector('.skip-link').onclick=e=>{e.preventDefault();$('dashboardContent').focus();};
 $('ranges').onclick=e=>{const b=e.target.closest('[data-range]');if(!b||b.dataset.range===range)return;range=b.dataset.range;setPeriod();writeRoute();loadBoard().catch(reportError);};
@@ -1132,16 +1229,20 @@ $('viewNav').onclick=e=>{const link=e.target.closest('[data-view]');if(!link||e.
     if(link.dataset.view===currentView){window.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'instant':'smooth'});return;}
     setView(link.dataset.view,false,true,true);};
 document.addEventListener('click',e=>{
+    const toComments=e.target.closest('[data-project-comments],[data-open-person]');
+    if(toComments){e.preventDefault();if(toComments.dataset.openPerson){if($('visitDialog').open)dismissDetail();openCommentsFor(toComments.dataset.openPerson);}else{commentPerson='';commentTab='visible';$('commentSearch').value='';$('commentProject').value=toComments.dataset.projectComments;resetCommentPaging();window.AnalyticsSelect?.sync();if(currentView==='comments')renderComments();else setView('comments');}return;}
     const go=e.target.closest('[data-go]'),project=e.target.closest('[data-project]'),source=e.target.closest('[data-source]'),session=e.target.closest('[data-session]'),clear=e.target.closest('[data-clear]');
-    if(go){if(go.tagName==='A'&&(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey))return;e.preventDefault();setView(go.dataset.go,true);}
+    if(go){if(go.tagName==='A'&&(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey))return;e.preventDefault();if(go.dataset.sort){$('projectSort').value=go.dataset.sort;window.AnalyticsSelect?.sync();renderProjects();}setView(go.dataset.go,true);}
     else if(project||source){clearVisitorFilters();projectFilter=project?.dataset.project||'';sourceFilter=source?.dataset.source||'';guestVisible=PAGE;renderVisits();setView('visits',true);}
     else if(session)openGuest(session.dataset.session);
     else if(clear){if(clear.dataset.clear==='all')clearVisitorFilters();else if(clear.dataset.clear==='project')projectFilter='';else sourceFilter='';updateVisitorFilters();$('visitorSearch').focus();}
 });
 $('projectSort').onchange=()=>{renderProjects();writeRoute('replace');};
 $('deviceFilter').onchange=$('visitType').onchange=$('visitorSearch').oninput=updateVisitorFilters;
+$('visitorTabs').onclick=e=>{const tab=e.target.closest('[data-visitor-tab]');if(!tab)return;$('visitType').value=tab.dataset.visitorTab;updateVisitorFilters();$('visitorTabs').querySelector(`[data-visitor-tab="${tab.dataset.visitorTab}"]`)?.focus();};
+$('visitorTabs').onkeydown=e=>{const step={ArrowRight:1,ArrowLeft:-1}[e.key];if(!step)return;e.preventDefault();const tabs=[...$('visitorTabs').querySelectorAll('[data-visitor-tab]')],i=tabs.findIndex(t=>t.getAttribute('aria-selected')==='true');tabs[(i+step+tabs.length)%tabs.length].click();};
 $('clearFilters').onclick=()=>{clearVisitorFilters();updateVisitorFilters();$('visitorSearch').focus();};
-$('loadMore').onclick=()=>{const old=Math.min(guestVisible,filteredGuests().length);guestVisible+=PAGE;renderVisits();$('visits').children[old]?.focus({preventScroll:true});};
+$('loadMore').onclick=()=>{const old=Math.min(guestVisible,filteredGuests().length);guestVisible+=PAGE;renderVisits();$('visits').querySelectorAll('[data-session]')[old]?.focus({preventScroll:true});};
 $('visitDetail').onchange=e=>{if(e.target.id==='guestSession')fetchDetail(e.target.value);};
 $('previousGuest').onclick=()=>openGuest(drawerKeys[drawerKeys.indexOf(selectedId)-1],'replace');
 $('nextGuest').onclick=()=>openGuest(drawerKeys[drawerKeys.indexOf(selectedId)+1],'replace');

@@ -1,0 +1,214 @@
+/* Polish layer, loaded last: plain paper (no dot grid), steadier type and spacing,
+   quieter controls, and every section on its own soft panel. */
+:root {
+    --polish-panel: #fbfaf7; --polish-panel-line: rgba(22,22,22,.075);
+    --polish-shadow: 0 1px 2px rgba(40,34,20,.04), 0 8px 24px -12px rgba(40,34,20,.10);
+    --polish-hover: rgba(22,22,22,.035); --polish-page: #f1eee7;
+}
+html.is-dark {
+    --polish-panel: #1b1a17; --polish-panel-line: rgba(236,233,225,.07);
+    --polish-shadow: 0 1px 2px rgba(0,0,0,.3), 0 10px 28px -14px rgba(0,0,0,.6);
+    --polish-hover: rgba(236,233,225,.045); --polish-page: #11100e;
+}
+
+/* No dots anywhere. */
+html, body { background-image: none !important; }
+.analytics-environment { display: none !important; }
+html { -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; text-rendering: optimizeLegibility; }
+
+/* Type: one scale for headings and quieter secondary text. */
+h2 { font-size: 19px !important; letter-spacing: -.015em; }
+.metric-label, .facts dt, .guest-facts dt { color: var(--muted); font-size: 12.5px; letter-spacing: .005em; }
+.metric-value { font-size: clamp(26px, 3vw, 32px) !important; letter-spacing: -.03em !important; }
+.numeric, .metric-value, .tab-count { font-variant-numeric: tabular-nums; }
+.overview-story { font-size: clamp(19px, 2.1vw, 22px) !important; line-height: 1.45 !important; letter-spacing: -.01em; text-wrap: pretty; }
+
+/* Metrics: a gentle lift on hover, and the arrow only when it can be used. */
+.metric { transition: background-color 160ms ease; border-radius: 0; }
+.metric:hover { background: var(--polish-hover); }
+.metric .metric-action { opacity: 0; transition: opacity 160ms ease; }
+.metric:hover .metric-action, .metric:focus-visible .metric-action { opacity: 1; }
+
+/* Chart: a finer line, softer guides. */
+.chart-plot path:not([fill="url(#chartFill)"]) { stroke-width: 1.6px; stroke-linejoin: round; stroke-linecap: round; }
+.chart-plot line, .chart-grid line { stroke-opacity: .55; }
+
+/* Rows: a soft wash on hover instead of nothing. */
+.preview-row, .bar-row, .visit-card, .visit-line, .project-table tbody tr { transition: background-color 140ms ease; }
+.preview-row:hover, button.bar-row:hover, .visit-card:hover, .project-table tbody tr:hover { background: var(--polish-hover) !important; }
+
+/* Tabs: the underline slides in rather than snapping. */
+.dashboard-nav a, .comment-tabs [role=tab] { transition: color 140ms ease, border-color 140ms ease; }
+.comment-tabs .tab-count { min-width: 20px; justify-content: center; }
+
+/* Controls: one height and radius for search, selects and toggles. */
+.search-field, .select-trigger { border-color: var(--polish-panel-line) !important; background: var(--polish-panel) !important; transition: border-color 140ms ease, box-shadow 140ms ease; }
+.search-field:focus-within, .select-trigger:focus-visible { border-color: color-mix(in srgb, var(--ink) 35%, transparent) !important; box-shadow: 0 0 0 4px color-mix(in srgb, var(--ink) 6%, transparent); }
+
+/* The visitor panel's summary sits on the panel colour. */
+.guest-overview { background: var(--polish-panel); border-color: var(--polish-panel-line); box-shadow: var(--polish-shadow); }
+
+/* Cards: a shade darker page, each section on its own soft panel. */
+:root, html.is-dark { --paper: var(--polish-page); }
+html .view > .card, html .view > .kpis, html .view > div > .card, html .view > section.card {
+    background: var(--polish-panel) !important; border: 1px solid var(--polish-panel-line) !important; border-radius: 20px !important;
+    box-shadow: var(--polish-shadow) !important; padding: 22px 24px !important; }
+html .view > .kpis { padding: 0 !important; overflow: hidden; }
+html .view > .kpis .metric { padding: 20px 24px !important; }
+html .view > .kpis .metric:first-child { border-left: 0; }
+html .overview-pair, html .view > .overview-grid { gap: 16px !important; }
+html .view > :not([hidden]) ~ :not([hidden]) { margin-top: 16px !important; }
+html .view > .visitor-summary[hidden] + *, html .view > .card:first-child { margin-top: 4px !important; }
+html .visitor-tabs, html #view-comments .comment-tabs { padding-inline: 0 !important; }
+html .visitor-browser, html #view-comments > .card { padding-top: 6px !important; }
+html .card .preview-row:last-child, html .card .bar-row:last-child { border-bottom: 0 !important; }
+html .table-card, html .visitor-browser { padding: 8px 24px 4px !important; }
+html .overview-story { padding: 4px 2px 6px !important; border: 0 !important; background: none !important; box-shadow: none !important; }
+
+/* Narrow screens: fewer dates under the chart so they never run together. */
+@media (max-width: 560px) {
+    .chart-axis span:not(:first-child):not(:last-child):not(:nth-child(3n+1)),
+    .chart-axis span:nth-last-child(2):not(:first-child), .chart-axis span:nth-last-child(3):not(:first-child) { visibility: hidden; }
+}
+
+/* Visitors and Comments: tabs start at the panel's top-left edge, and search sits
+   beside its filters on one row. */
+#view-visits > .visitor-browser.card, #view-comments > .comments-browser.card { padding: 6px 24px 18px !important; }
+#view-visits .visitor-tabs, #view-comments .comment-tabs { padding: 0 !important; gap: 22px !important; }
+#view-visits .visitor-tabs [role=tab], #view-comments .comment-tabs [role=tab] { padding-inline: 0 !important; }
+#view-visits .visitor-tabs [role=tab]::after, #view-comments .comment-tabs [role=tab]::after { left: 0 !important; right: 0 !important; width: auto !important; }
+#view-visits .visitor-filters { display: flex !important; flex-wrap: nowrap !important; align-items: center; gap: 10px !important; padding: 16px 0 10px !important; }
+#view-visits .visitor-filters .search-field { flex: 1 1 auto !important; min-width: 0; }
+#view-visits .visitor-filters > :not(.search-field) { flex: 0 0 auto; }
+#view-comments .comment-tools { padding: 16px 0 8px !important; }
+#view-comments .comment-context, #view-comments .comment-list, #view-comments .comments-browser .list-footer, #view-comments .comments-help { padding-inline: 0 !important; }
+@media (max-width: 560px) {
+    #view-visits > .visitor-browser.card, #view-comments > .comments-browser.card { padding: 4px 16px 14px !important; }
+    #view-visits .visitor-tabs, #view-comments .comment-tabs { gap: 18px !important; }
+    #view-visits .visitor-filters { padding: 12px 0 8px !important; }
+}
+
+/* Lines go between items only: never after the last project row (phones draw them on the row). */
+.project-table tbody tr:last-child { border-bottom: 0 !important; }
+
+/* One rhythm for every panel: 22px 24px inside, 16px between, whatever older rule matched first. */
+#dashboardContent .view > .card, #dashboardContent .view > div > .card { padding: 22px 24px !important; }
+#dashboardContent .view > .kpis { padding: 0 !important; margin-bottom: 0 !important; }
+#dashboardContent .view > .overview-grid, #dashboardContent .view > .overview-pair { gap: 16px !important; }
+#dashboardContent .view > :not([hidden]) ~ :not([hidden]) { margin-top: 16px !important; }
+#dashboardContent .view > .card > .card-head:first-child, #dashboardContent .view > div > .card > .card-head:first-child { margin-top: 0 !important; padding-top: 0 !important; }
+@media (max-width: 560px) {
+    #dashboardContent .view > .card, #dashboardContent .view > div > .card { padding: 18px 16px !important; }
+}
+#dashboardContent #view-visits > .visitor-browser.card, #dashboardContent #view-comments > .comments-browser.card { padding: 6px 24px 18px !important; }
+#dashboardContent #view-projects > .table-card { padding: 6px 24px 4px !important; }
+#dashboardContent .view > .overview-grid, #dashboardContent .view > .overview-pair { margin-bottom: 0 !important; }
+/* Headings start at the same depth in every panel; a link beside one lines up on its baseline. */
+#dashboardContent .card-head { align-items: baseline !important; min-height: 0 !important; }
+#dashboardContent .card-head h2 { margin-top: 0 !important; }
+@media (max-width: 560px) {
+    #dashboardContent #view-visits > .visitor-browser.card, #dashboardContent #view-comments > .comments-browser.card { padding: 4px 16px 14px !important; }
+    #dashboardContent #view-projects > .table-card { padding: 4px 16px !important; }
+}
+#dashboardContent .card-head .text-button { margin-block: -8px !important; }
+#dashboardContent .view > .card, #dashboardContent .view > .kpis, #dashboardContent .view > div > .card {
+    background: var(--polish-panel) !important; border: 1px solid var(--polish-panel-line) !important; border-radius: 20px !important; box-shadow: var(--polish-shadow) !important; }
+
+/* A footer whose only button is hidden takes no room and draws no line. */
+.list-footer:has(#moreComments[hidden]), .list-footer:has(#loadMore[hidden]) { display: none !important; }
+
+/* Range buttons, the dates they cover and the test-visits switch share one row; no empty row under them. */
+@media (min-width: 561px) {
+    #dashboardContent .filter-bar { flex-wrap: nowrap !important; align-items: center !important; gap: 16px !important; padding: 12px 0 !important; margin-bottom: 0 !important; }
+    #dashboardContent .filter-bar .period-meta { order: 2; flex: 0 0 auto !important; width: auto !important; margin: 0 0 0 auto !important; padding: 0 !important; }
+    #dashboardContent .filter-bar .traffic-scope-control { order: 3; margin-left: 0 !important; }
+    #dashboardContent .filter-bar .period-meta:empty, #dashboardContent .filter-bar .period-meta:not(:has(*:not(:empty))):not(:has(:not(*))) { display: none !important; }
+}
+#dashboardContent .view { padding-top: 8px !important; }
+
+/* Chart: the marker is drawn over the plot so it stays a circle however wide the plot is. */
+.chart-frame { --chart-gutter: 24px; padding-right: var(--chart-gutter) !important; }
+.chart-plot { display: block; }
+.chart-dot { position: absolute; z-index: 1; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: var(--polish-panel); border: 2px solid var(--ink); box-sizing: border-box; pointer-events: none; transition: left 120ms ease, top 120ms ease; }
+.chart-line { stroke-width: 2px !important; }
+.chart-guide { opacity: .5 !important; }
+.chart-grid { opacity: .7; }
+/* No earlier period to compare with: no dashed line and no legend for one line. */
+.chart-legend.is-none { display: none !important; }
+
+/* The same 12px between the filter row and the first block on every tab. */
+#dashboardContent .view { padding-top: 12px !important; }
+#dashboardContent .view > :first-child:not([hidden]):not(.sr-only),
+#dashboardContent .view > :is([hidden], .sr-only):first-child + * { margin-top: 0 !important; padding-top: 0 !important; }
+#dashboardContent .view > :is([hidden], .sr-only):first-child + .card, #dashboardContent .view > .card:first-child { padding-top: revert-layer; }
+
+/* Type scale: 11 (small caps labels, counts) · 12 (labels, meta) · 13 (secondary) · 14 (body) · 15 (controls, names). */
+#dashboardContent .project-table thead th { font-size: 12px !important; font-weight: 500 !important; color: var(--muted) !important; letter-spacing: 0 !important; text-transform: none !important; }
+#dashboardContent .project-table thead th[aria-sort] { color: var(--ink) !important; }
+#dashboardContent .metric-label { font-size: 12px !important; color: var(--muted) !important; letter-spacing: 0 !important; }
+#dashboardContent .comment-text { font-size: 14px !important; }
+
+/* Range buttons: the chosen one gets a 2px bar clear of the letters, like the tabs above, not a text underline. */
+#ranges button { position: relative; text-decoration: none !important; }
+#ranges button[aria-pressed=true] { color: var(--ink); }
+#dashboardContent #ranges button::after { display: block !important; content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; border-radius: 2px; background: var(--ink); transform: scaleX(0); transition: transform 160ms ease; }
+#dashboardContent #ranges button[aria-pressed=true]::after { transform: scaleX(1); }
+
+/* Project table: tighter gaps between the number columns so project names stay on one line. */
+@media (min-width: 801px) {
+    #dashboardContent .project-table thead th:not(:first-child), #dashboardContent .project-table tbody td { padding-left: 10px !important; padding-right: 10px !important; }
+    #dashboardContent .project-table tbody td:last-child, #dashboardContent .project-table thead th:last-child { padding-right: 0 !important; }
+    #dashboardContent .project-table .project-name strong { white-space: nowrap; }
+}
+
+/* Phones: "Project performance" keeps one line, with the sort menu under it. */
+@media (max-width: 560px) {
+    #view-projects .section-intro { flex-wrap: wrap !important; align-items: center !important; row-gap: 10px !important; }
+    #view-projects .section-intro > div { flex: 1 0 100% !important; }
+    #view-projects .section-intro h2 { white-space: nowrap; }
+}
+
+/* Theme button in the header: same size, outline and row as Refresh. */
+.header-actions .theme-toggle.in-header { position: static !important; inset: auto !important; transform: none; flex: 0 0 auto; margin: 0 !important; }
+@media (min-width: 801px) {
+    .header-actions .theme-toggle.in-header { width: 36px !important; height: 36px !important; border: 1px solid var(--line) !important; border-radius: 999px !important; background: transparent !important; color: var(--ink); }
+    .header-actions .theme-toggle.in-header:hover { background: var(--site-soft) !important; transform: none; }
+}
+.header-actions:has(.theme-toggle.in-header) { gap: 10px !important; margin-right: 0 !important; }
+.topbar:has(.theme-toggle.in-header) { padding-right: 18px !important; }
+@media (min-width: 801px) and (hover: hover), (min-width: 1001px) { .topbar:has(.theme-toggle.in-header) { padding-right: revert-layer !important; } }
+
+/* Rows with nothing to open keep no empty column for an arrow, so their counts reach the panel's edge. */
+#dashboardContent .bar-row.is-static { grid-template-columns: 28px minmax(0, 1fr) !important; }
+
+/* Watched projects: views, likes and comments in fixed slots after the bar, so every bar ends at one point. */
+#dashboardContent .watch-bottom { grid-template-columns: minmax(0, 1fr) 46px 38px 38px !important; gap: 8px !important; }
+.watch-extra { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; color: var(--muted); font-size: 12px; white-space: nowrap; }
+.watch-extra svg { width: 13px; height: 13px; flex-shrink: 0; }
+
+/* Overview figures: six tiles, three a row on wide screens and two on phones; lines only between tiles. */
+#dashboardContent .view > .kpis { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; }
+#dashboardContent .kpis .metric { grid-column: auto !important; min-height: 0 !important; border: 0 !important; border-radius: 0 !important; }
+#dashboardContent .kpis .metric:not(:nth-child(3n+1)) { border-left: 1px solid var(--polish-panel-line) !important; }
+#dashboardContent .kpis .metric:nth-child(n+4) { border-top: 1px solid var(--polish-panel-line) !important; }
+#dashboardContent .kpis .metric:first-child .metric-value { font-size: inherit; }
+@media (max-width: 560px) {
+    #dashboardContent .view > .kpis { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    #dashboardContent .kpis .metric { padding: 16px !important; border-left: 0 !important; border-top: 0 !important; }
+    #dashboardContent .kpis .metric:nth-child(2n) { border-left: 1px solid var(--polish-panel-line) !important; }
+    #dashboardContent .kpis .metric:nth-child(n+3) { border-top: 1px solid var(--polish-panel-line) !important; }
+    #dashboardContent .kpis .metric:first-child .metric-label { font-size: 12px !important; margin: 0 !important; }
+}
+@media (max-width: 560px) { #dashboardContent .kpis .metric .metric-value, #dashboardContent .kpis .metric:first-child .metric-value { font-size: 26px !important; } }
+/* Figures are buttons, which centre their contents; start every tile's label at the same height instead. */
+#dashboardContent .kpis .metric { display: flex !important; flex-direction: column !important; align-items: flex-start !important; justify-content: flex-start !important; text-align: left; }
+
+/* Visitor panel summary: five facts in one row; on narrow screens the date takes its own row above four counts. */
+.guest-facts { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; }
+@media (max-width: 720px) {
+    .guest-facts { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
+    .guest-facts > div:nth-child(2) { order: -1; grid-column: 1 / -1; }
+}
+/* The first figure used to be the large one; it now matches the rest. */
+#dashboardContent .kpis .metric:first-child .metric-value { margin-top: 9px !important; }
+#dashboardContent .kpis .metric:first-child .metric-label { margin: 0 !important; }

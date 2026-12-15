@@ -36,7 +36,9 @@ function worker() {
     const sessions=records.map(([id,visitor_id,days,landing_path,referrer])=>({id,visitor_id,started_at:now-days*day,ended_at:now-days*day+10000,landing_path,referrer,device:'desktop',load_ms:id.includes('local')?5000:100}));
     const events=sessions.flatMap(s=>['video_view','video_heartbeat','outbound_click'].map((action,i)=>({session_id:s.id,ts:s.started_at+1000+i,action,payload:JSON.stringify(action==='outbound_click'?{label:'Email'}:{videoId:'t1v1',seconds:['local','loopback','referrer','old-local'].includes(s.id)?100:10})})));
     events.push(...[
-        ['public-a',100,'t1v1',true],['public-a',200,'t1v1',false],['public-a',300,'t1v2',true]
+        ['public-a',100,'t1v1',true],['public-a',200,'t1v1',false],['public-a',300,'t1v2',true],
+        // Last week's likes, for the comparison: one like and one unlike nine days ago.
+        ['old-public',-9*day,'t1v1',true],['old-public',-9*day+100,'t1v2',false]
     ].map(([session_id,offset,videoId,liked])=>({session_id,ts:now+offset,action:'like_toggle',payload:JSON.stringify({videoId,liked})})));
     // Case studies: one public visit opens Growth twice, reads on and closes after 40s then 20s; another public
     // visit opens it once; a local visit opens Acquisition.
@@ -49,9 +51,15 @@ function worker() {
         ['public-b',450,'case_open',{videoId:'t1v2',label:'Growth & Retention on PayZapp',chapter:1}],
         ['local',460,'case_open',{videoId:'t1v1',label:'Acquisition on PayZapp',chapter:1}]
     ].map(([session_id,offset,action,payload])=>({session_id,ts:now+offset,action,payload:JSON.stringify(payload)})));
+    // Comments: v1 comments during public-a and again days later (no visit then); the author comments during
+    // 'referrer'; v2 comments during the local 'loopback' visit.
+    const at=id=>sessions.find(s=>s.id===id).started_at;
+    const comments=[
+        ['v1',at('public-a')+5000,'visitor'],['v1',now-5*day,'visitor'],['v6',at('referrer')+5000,'author'],['v2',at('loopback')+5000,'visitor']
+    ].map(([visitor_id,created_at,ip_hash],i)=>({video_id:'t1v1',text:'Comment '+i,visitor_id,created_at,ip_hash,status:'visible'}));
     const schema=fs.readFileSync(require.resolve('../schema.sql'),'utf8');
     const run=queries=>{
-        const result=spawnSync(python,['-c',sqlite],{input:JSON.stringify({schema,seed:{sessions,events},queries}),encoding:'utf8'});
+        const result=spawnSync(python,['-c',sqlite],{input:JSON.stringify({schema,seed:{sessions,events,comments},queries}),encoding:'utf8'});
         assert.equal(result.status,0,result.stderr);
         return JSON.parse(result.stdout);
     };
@@ -104,6 +112,8 @@ test('visitor list returns the last recorded reaction per project including unli
 
 test('new likes counts positive events without counting unlikes',async()=>{
     const result=await worker()('handleOverview','excludeLocal=1');
+    // Two likes this week against one the week before.
+    assert.equal(result.deltas.likes,100);
     assert.equal(result.newLikes.find(r=>r.videoId==='t1v1').n,1);
     assert.equal(result.newLikes.find(r=>r.videoId==='t1v2').n,1);
 });
@@ -122,11 +132,13 @@ test('the worker accepts case study events and keeps their details',()=>{
     const payload=JSON.parse(vm.runInContext(`JSON.stringify(buildPayload({label:'Growth',videoId:'t1v2',chapter:2,seconds:99999,secret:'x'}))`,context));
     assert.deepEqual(payload,{chapter:2,videoId:'t1v2',seconds:3600,label:'Growth'});
 });
-test('the funnel counts visits that watched a project, opened a case study and reached out',async()=>{
+test('the funnel counts visits that watched, liked, commented, opened a case study and reached out',async()=>{
     const call=worker();
     const filtered=(await call('handleOverview','excludeLocal=1')).funnel;
-    assert.deepEqual(filtered,{visits:5,watched:5,read:2,reached:5});
+    assert.deepEqual(filtered,{visits:5,watched:5,read:2,liked:1,commented:1,reached:5});
     const all=(await call('handleOverview','')).funnel;
     assert.equal(all.visits,8);
     assert.equal(all.read,3);
+    // The local visit's comment counts only when test visits are included; the author's never does.
+    assert.equal(all.commented,2);
 });

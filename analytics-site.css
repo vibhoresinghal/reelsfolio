@@ -240,7 +240,7 @@ html.is-dark .overview-story .up { color: #9cc39f; }
     /* Projects become rows on phones: name and watch time, then views, likes and per-view time. */
     .project-table, .project-table tbody { display: block !important; }
     .project-table thead { display: none !important; }
-    .project-table tr { display: grid !important; grid-template-columns: auto auto auto minmax(0, 1fr); grid-template-areas: "name name name time" "views likes avg ."; gap: 4px 14px !important; margin: 0 !important; padding: 13px 0 !important; border: 0 !important; border-bottom: 1px solid var(--line) !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; }
+    .project-table tr { display: grid !important; grid-template-columns: auto auto auto auto minmax(0, 1fr); grid-template-areas: "name name name name time" "views likes avg comments ."; gap: 4px 14px !important; margin: 0 !important; padding: 13px 0 !important; border: 0 !important; border-bottom: 1px solid var(--line) !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; }
     .project-table td, .project-table td * { font-size: 13px !important; line-height: 1.4 !important; }
     .project-table td .ui-icon, .project-table td svg { width: 13px !important; height: 13px !important; }
     .project-table .project-name { padding: 0 !important; gap: 10px !important; }
@@ -254,6 +254,8 @@ html.is-dark .overview-story .up { color: #9cc39f; }
     .project-table td[data-label="Watch time"] { grid-area: time; align-self: start; color: var(--ink); text-align: right !important; }
     .project-table td[data-label="Watch time"], .project-table td[data-label="Watch time"] * { font-family: var(--display); font-size: 16px !important; }
     .project-table td[data-label="Watch / view"] { grid-area: avg; }
+    .project-table td[data-label="Comments"] { grid-area: comments; }
+    .project-table td[data-label="Comments"] .cell-link, .project-table td[data-label="Comments"] .cell-muted { display: inline-flex; align-items: center; margin: 0; padding: 0; gap: 4px; color: inherit; }
     .project-table td.share-cell { display: none !important; }
     .project-table .rank { display: none; }
 }
@@ -401,8 +403,8 @@ html.is-dark { --heart: #ef7d69; }
 /* Phones: Projects rows put views, likes and watch per view in soft chips
    under the name, each with an icon instead of a word. */
 @media (max-width: 800px), (max-width: 1000px) and (hover: none) and (pointer: coarse) {
-    .project-table tr { grid-template-columns: 40px auto auto auto minmax(0, 1fr) !important; grid-template-areas: "name name name name time" ". views likes avg ." !important; column-gap: 6px !important; row-gap: 9px !important; }
-    .project-table td[data-label="Views"], .project-table td[data-label$="likes"], .project-table td[data-label="Watch / view"] { display: inline-flex !important; align-items: center; gap: 4px; justify-self: start; padding: 3px 9px !important; border-radius: 999px; background: color-mix(in srgb, var(--ink) 5.5%, transparent); color: var(--muted); font-variant-numeric: tabular-nums; }
+    .project-table tr { grid-template-columns: 40px auto auto auto auto minmax(0, 1fr) !important; grid-template-areas: "name name name name name time" ". views likes avg comments ." !important; column-gap: 6px !important; row-gap: 9px !important; }
+    .project-table td[data-label="Views"], .project-table td[data-label$="likes"], .project-table td[data-label="Watch / view"], .project-table td[data-label="Comments"] { display: inline-flex !important; align-items: center; gap: 4px; justify-self: start; padding: 3px 9px !important; border-radius: 999px; background: color-mix(in srgb, var(--ink) 5.5%, transparent); color: var(--muted); font-variant-numeric: tabular-nums; }
     .project-table td[data-label="Views"], .project-table td[data-label$="likes"] *, .project-table td[data-label="Views"] *, .project-table td[data-label="Watch / view"], .project-table td[data-label="Watch / view"] * { font-size: 12px !important; }
     .project-table .cell-icon { display: inline-flex; }
     .project-table td .cell-icon svg, .project-table td .project-likes .ui-icon { width: 13px !important; height: 13px !important; stroke-width: 1.8; }

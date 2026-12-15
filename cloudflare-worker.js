@@ -835,6 +835,7 @@ function analyticsPrepare(env, sql, excludeLocal) {
 }
 
 async function handleOverview(url, env, headers) {
+    await ensureCommentsTable(env);
     const excludeLocal = url.searchParams.get('excludeLocal') === '1';
     const prepare = sql => analyticsPrepare(env,sql,excludeLocal);
     const range = url.searchParams.get('range') || '7d';
@@ -861,6 +862,8 @@ async function handleOverview(url, env, headers) {
         newLikes,
         cases,
         funnel,
+        commented,
+        prevLikes,
     ] = await env.ANALYTICS.batch([
         prepare('SELECT COUNT(*) AS n FROM sessions WHERE started_at >= ?').bind(since),
         prepare(`
@@ -972,12 +975,32 @@ async function handleOverview(url, env, headers) {
                                         AND json_extract(payload, '$.videoId') NOT IN ('landing', 'landing-video')
                                        THEN session_id END) AS watched,
                    COUNT(DISTINCT CASE WHEN action = 'case_open' THEN session_id END) AS read,
+                   COUNT(DISTINCT CASE WHEN action = 'like_toggle' AND json_extract(payload, '$.liked') = 1
+                                       THEN session_id END) AS liked,
                    COUNT(DISTINCT CASE WHEN action = 'outbound_click'
                                         AND LOWER(json_extract(payload, '$.label')) IN ('resume', 'linkedin', 'email', 'x')
                                        THEN session_id END) AS reached
             FROM events
             WHERE ts >= ?
         `).bind(since),
+        // Visits that left a comment. Comments carry the visitor id, not the visit, so each comment belongs to
+        // that visitor's latest visit begun before it, if the comment came within half an hour of the visit's
+        // last recorded moment. Two tabs open at once still count once.
+        prepare(`
+            SELECT COUNT(DISTINCT visit) AS n FROM (
+                SELECT (SELECT s.id FROM sessions s
+                        WHERE s.visitor_id = c.visitor_id AND s.started_at <= c.created_at
+                          AND c.created_at <= COALESCE(s.ended_at, s.started_at) + 1800000
+                        ORDER BY s.started_at DESC, s.id LIMIT 1) AS visit
+                FROM comments c
+                WHERE c.created_at >= ? AND c.ip_hash != 'author' AND COALESCE(c.visitor_id, '') != ''
+            ) WHERE visit IS NOT NULL
+        `).bind(since),
+        prepare(`
+            SELECT COUNT(*) AS n FROM events
+            WHERE ts >= ? AND ts < ? AND action = 'like_toggle' AND json_extract(payload, '$.liked') = 1
+                AND json_extract(payload, '$.videoId') IS NOT NULL
+        `).bind(prevSince, prevUntil),
     ]);
 
     const watchRows = watch.results || [];
@@ -1013,6 +1036,7 @@ async function handleOverview(url, env, headers) {
             watch: changePct(watchSeconds, prevWatchSeconds),
             avgSession: changePct(avgMs, prevAvgMs),
             outbound: changePct(outboundTotal, prevOutboundTotal),
+            likes: changePct((newLikes.results || []).reduce((sum, row) => sum + (Number(row.n) || 0), 0), Number(prevLikes.results[0]?.n) || 0),
             linkedin: changePct(linkedin, (prevOutbound.results || []).find((row) => String(row.label || '').toLowerCase() === 'linkedin')?.n || 0),
         },
         daily: daily.results || [],
@@ -1027,6 +1051,8 @@ async function handleOverview(url, env, headers) {
             visits: visits.results[0]?.n || 0,
             watched: Number(funnel.results[0]?.watched) || 0,
             read: Number(funnel.results[0]?.read) || 0,
+            liked: Number(funnel.results[0]?.liked) || 0,
+            commented: Number(commented.results[0]?.n) || 0,
             reached: Number(funnel.results[0]?.reached) || 0,
         },
         cases: (cases.results || []).map((row) => ({

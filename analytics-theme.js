@@ -16,4 +16,16 @@
         sync();
     });
     sync();
+    // In the dashboard the button sits in the header beside Refresh; on the lock screen, in its corner.
+    const app = document.getElementById('app');
+    const actions = document.querySelector('.header-actions');
+    const place = () => {
+        if (!button || !app || !actions) return;
+        const inHeader = !app.hidden;
+        if (inHeader && button.parentElement !== actions) actions.append(button);
+        if (!inHeader && button.parentElement !== document.body) document.body.prepend(button);
+        button.classList.toggle('in-header', inHeader);
+    };
+    if (app && typeof MutationObserver === 'function') new MutationObserver(place).observe(app, { attributes: true, attributeFilter: ['hidden'] });
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', place); else place();
 })();
