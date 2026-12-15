@@ -989,14 +989,15 @@ async function commentAction(action, ids) {
     const before = new Map(rows.map(c => [Number(c.id), c.status])), status = action === 'hide' ? 'hidden' : 'visible';
     rows.forEach(c => { c.status = status; });
     renderComments();
-    try {
-        await sendCommentAction(action, ids);
-        toast(action === 'hide' ? `${describe(rows.length)} deleted` : `${describe(rows.length)} restored`, async () => {
-            const back = action === 'hide' ? 'show' : 'hide';
-            rows.forEach(c => { c.status = before.get(Number(c.id)); }); renderComments();
-            try { await sendCommentAction(back, ids); } catch (error) { rows.forEach(c => { c.status = status; }); renderComments(); failed(error, 'undo that'); }
-        });
-    } catch (error) { rows.forEach(c => { c.status = before.get(Number(c.id)); }); renderComments(); failed(error, `${action === 'hide' ? 'delete' : 'restore'} ${rows.length === 1 ? 'that comment' : 'those comments'}`); }
+    // The toast shows at once; the server catches up behind it. Undo waits for the first request before reversing it.
+    const sent = sendCommentAction(action, ids);
+    toast(action === 'hide' ? `${describe(rows.length)} deleted` : `${describe(rows.length)} restored`, async () => {
+        rows.forEach(c => { c.status = before.get(Number(c.id)); }); renderComments();
+        try { await sent; await sendCommentAction(action === 'hide' ? 'show' : 'hide', ids); }
+        catch (error) { loadComments(); failed(error, 'undo that'); }
+    });
+    try { await sent; }
+    catch (error) { hideToast(); rows.forEach(c => { c.status = before.get(Number(c.id)); }); renderComments(); failed(error, `${action === 'hide' ? 'delete' : 'restore'} ${rows.length === 1 ? 'that comment' : 'those comments'}`); }
 }
 async function postAdmin(path, body) {
     const response = await fetch(`${WORKER}${path}`, {method: 'POST', headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
@@ -1008,6 +1009,7 @@ async function blockPerson(commentId) {
     const source = comments.find(c => Number(c.id) === Number(commentId));
     if (!source || source.author) return;
     const who = commenterLabel(source), key = commenterKey(source);
+    toast(`Blocking ${who}…`);
     try {
         const {block, hiddenIds} = await postAdmin('/analytics/blocks', {commentId: Number(commentId)});
         const hidden = new Set(hiddenIds.map(Number));
@@ -1023,7 +1025,7 @@ async function blockPerson(commentId) {
                 toast(`${who} is unblocked`);
             } catch (error) { failed(error, 'undo the block'); }
         });
-    } catch (error) { failed(error, `block ${who}`); }
+    } catch (error) { hideToast(); failed(error, `block ${who}`); }
 }
 async function unblock(id) {
     id = Number(id);
