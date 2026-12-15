@@ -230,3 +230,46 @@ test("Vibhore's own comments come marked as the author's, and visitors cannot si
     const taken = await post(w, {text: 'Hello', name: 'vibhore s'}, '5.6.7.8');
     assert.equal(taken.status, 400);
 });
+
+const like = (w, commentId, visitorId, liked = true, ip = '1.2.3.4') =>
+    w.call('POST', '/comments/like', {commentId, visitorId, liked}, {'CF-Connecting-IP': ip});
+
+test('a visitor likes a comment once, can take it back, and the list carries the count', async () => {
+    const w = worker();
+    const {id} = (await post(w, {text: 'Like me'})).body.comment;
+    const plain = (await w.call('GET', '/comments/all')).body.t1v1[0];
+    assert.equal(plain.likes, undefined, 'no likes, nothing sent');
+    assert.equal((await like(w, id, 'visitor-aaaaaa')).body.likes, 1);
+    assert.equal((await like(w, id, 'visitor-aaaaaa')).body.likes, 1, 'sent twice, counted once');
+    assert.equal((await like(w, id, 'visitor-bbbbbb')).body.likes, 2);
+    const all = await w.call('GET', '/comments/all');
+    assert.equal(all.body.t1v1[0].likes, 2, 'a like shows in the next list at once');
+    assert.doesNotMatch(JSON.stringify(all.body), /visitor-/, 'who liked it stays private');
+    const back = await like(w, id, 'visitor-aaaaaa', false);
+    assert.equal(back.body.likes, 1);
+    assert.equal((await like(w, id, 'visitor-aaaaaa', false)).body.likes, 1, 'taking it back twice is harmless');
+    assert.ok((await w.call('GET', '/comments/all')).at >= back.body.at, 'a list read after a like is stamped no earlier than it');
+});
+
+test('likes need a real visible comment and a visitor', async () => {
+    const w = worker();
+    const {id} = (await post(w, {text: 'Soon hidden'})).body.comment;
+    for (const [commentId, visitorId, liked] of [[id, '', true], [id, 'x', true], ['1', 'visitor-aaaaaa', true], [0, 'visitor-aaaaaa', true], [id, 'visitor-aaaaaa', 'yes']])
+        assert.equal((await like(w, commentId, visitorId, liked)).status, 400);
+    assert.equal((await like(w, 999, 'visitor-aaaaaa')).status, 404);
+    await w.call('POST', `/analytics/comments/${id}`, {status: 'hidden'}, {Authorization: 'Bearer secret'});
+    assert.equal((await like(w, id, 'visitor-aaaaaa')).status, 404);
+});
+
+test('one address cannot pile likes onto a comment, and a blocked person is not told', async () => {
+    const w = worker(), auth = {Authorization: 'Bearer secret'};
+    const {id} = (await post(w, {text: 'Popular'})).body.comment;
+    for (let i = 0; i < 10; i++) assert.equal((await like(w, id, `visitor-made-up-${i}`)).status, 200);
+    assert.equal((await like(w, id, 'visitor-made-up-10')).status, 429);
+    assert.equal((await like(w, id, 'visitor-made-up-3', false)).body.likes, 9, 'taking one back is always allowed');
+    const mean = (await post(w, {text: 'boo', visitorId: 'visitor-hater1'}, '9.9.9.9')).body.comment;
+    await w.call('POST', '/analytics/blocks', {commentId: mean.id}, auth);
+    const quiet = await like(w, id, 'visitor-hater1', true, '8.8.8.8');
+    assert.equal(quiet.status, 200);
+    assert.equal(quiet.body.likes, 9, 'their like is not kept');
+});

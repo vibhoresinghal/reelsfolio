@@ -13,6 +13,7 @@
     const COMMENTS_TOGGLE = true;
     const NAME_KEY = 'reelfolio.comments.name';
     const MINE_KEY = 'reelfolio.comments.mine';
+    const LIKES_KEY = 'reelfolio.comments.likes';
     const MAX = 160, NAME_MAX = 24;
 
     // The analytics visitor id, so a comment joins that visitor's story in the dashboard and keeps one avatar.
@@ -30,6 +31,7 @@
     const mine = () => { try { return (JSON.parse(localStorage.getItem(MINE_KEY)) || []).filter(c => Date.now() - c.time < 600000); } catch (_) { return []; } };
     const remember = comment => { try { localStorage.setItem(MINE_KEY, JSON.stringify([...mine(), comment].slice(-20))); } catch (_) { /* optional */ } };
 
+    const calm = matchMedia('(prefers-reduced-motion: reduce)');
     const sendIcon = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>';
 
     function ago(time) {
@@ -154,11 +156,14 @@
     function metaFor(comment) {
         const meta = document.createElement('span');
         meta.className = 'vc-visitor-meta';
+        const name = document.createElement('span');
+        name.className = 'vc-meta-name';
         if (comment.author) {
             const label = document.createElement('span');
             label.className = 'vc-meta-soft';
             label.textContent = ' · Author';
-            meta.append(comment.name || 'Vibhore', label);
+            name.textContent = comment.name || 'Vibhore';
+            meta.append(name, label);
             return meta;
         }
         meta.dataset.name = comment.name || `Guest ${guestNumber(comment.seed || String(comment.id))}`;
@@ -166,9 +171,173 @@
         const when = document.createElement('span');
         when.className = 'vc-meta-soft vc-meta-time';
         when.textContent = ` · ${ago(comment.time)}`;
-        meta.append(meta.dataset.name, when);
+        name.textContent = meta.dataset.name;
+        meta.append(name, when);
         return meta;
     }
+
+    // Likes on comments. A small heart ends the name line; pressing it sends a ripple of dither across the comment
+    // from that corner, which leaves a faint warmth there. The worker keeps one like per visitor per comment; this
+    // browser remembers its own in localStorage, since the list everyone shares cannot say who is asking.
+    const HEART = 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z';
+    const myLikes = (() => { try { return JSON.parse(localStorage.getItem(LIKES_KEY)) || {}; } catch (_) { return {}; } })();
+    const keepLikes = () => { try { localStorage.setItem(LIKES_KEY, JSON.stringify(myLikes)); } catch (_) { /* optional */ } };
+    const likeStates = new Map();   // comment id → { on, n, views, ... }, shared by every place the comment shows
+    function likeState(comment) {
+        let state = likeStates.get(comment.id);
+        if (!state) {
+            // mine: { on, at, was }. A list read before `at` still counts me as I `was`.
+            const own = myLikes[comment.id] || {}, on = Boolean(own.on);
+            let n = comment.likes || 0;
+            if (own.at > fetchedAt) n += Number(on) - Number(Boolean(own.was));
+            state = { id: comment.id, on, n: Math.max(n, Number(on)), known: on, views: new Set(), sending: false, timer: 0 };
+            likeStates.set(comment.id, state);
+        }
+        return state;
+    }
+    function setLike(state, on, n, pressed) {
+        state.on = on; state.n = Math.max(n, Number(on));
+        for (const view of state.views) if (view.el.isConnected) view.show(pressed === view); else state.views.delete(view);
+    }
+    // Quick presses settle into one request with the last of them; a refused or lost one puts the heart back.
+    async function sendLike(state) {
+        if (state.sending || state.on === state.known) return;
+        state.sending = true;
+        const liked = state.on;
+        try {
+            const response = await fetch(`${WORKER}/comments/like`, { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ commentId: state.id, visitorId: visitorId(), liked }) });
+            if (!response.ok) throw new Error(String(response.status));
+            const result = await response.json();
+            const before = myLikes[state.id] || {};
+            myLikes[state.id] = { on: liked, at: result.at, was: before.at > fetchedAt ? before.was : state.known };
+            keepLikes();
+            state.known = liked;
+            state.sending = false;
+            if (state.on === liked) setLike(state, liked, result.likes); else sendLike(state);
+        } catch (_) {
+            state.sending = false;
+            if (state.on !== state.known) setLike(state, state.known, state.n + (state.known ? 1 : -1));
+        }
+    }
+
+    // The blush, drawn on a small canvas behind the words in 2px dots. `t` runs from 0 to 1 as the ripple travels; at 1
+    // only the glow is left.
+    const DOT = 2;
+    function drawBlush(el, heart, canvas, t) {
+        const width = canvas.clientWidth, height = canvas.clientHeight;
+        if (!width || !height) return;
+        const W = Math.ceil(width / DOT), H = Math.ceil(height / DOT);
+        if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+        const box = canvas.getBoundingClientRect(), at = heart.getBoundingClientRect(), k = width / (box.width || width) / DOT;
+        const cx = (at.left + at.width / 2 - box.left) * k, cy = (at.top + at.height / 2 - box.top) * k;
+        const front = (1 - Math.pow(1 - t, 2.4)) * Math.hypot(W, H) * 0.95, fade = t < 1 ? 0.62 * Math.pow(1 - t, 0.8) : 0;
+        // A pill holds the glow in; a row on the phone has no edges, so there it stays a halo round the heart.
+        const wide = el.classList.contains('comment-pill') ? W * 0.4 : 40;
+        const ctx = canvas.getContext('2d'), image = ctx.createImageData(W, H), data = image.data;
+        for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            const d = Math.hypot(x - cx, y - cy);
+            const ring = fade && Math.max(0, 1 - Math.abs(d - front) / 26) * fade;
+            const glow = Math.max(0, 1 - d / wide) * 0.6 * (t < 1 ? Math.min(1, Math.max(0, (front - d) / 12)) : 1);
+            if (Math.max(ring, glow) <= (BAYER[(y % 4) * 4 + (x % 4)] + 0.5) / 16) continue;
+            const i = (y * W + x) * 4, lit = ring > glow;
+            data[i] = lit ? 255 : 240; data[i + 1] = lit ? 96 : 60; data[i + 2] = lit ? 140 : 104;
+            data[i + 3] = 255 * (lit ? 0.3 : 0.07 + 0.2 * glow);
+        }
+        ctx.putImageData(image, 0, 0);
+    }
+    // A settled glow is drawn for one size, so it is drawn again when its comment changes size or first gets one.
+    const blushSizes = window.ResizeObserver && new ResizeObserver(entries => entries.forEach(({ target }) => target.vcBlush?.()));
+
+    // Adds the heart to a comment: `el` is the pill or the sheet's row, `meta` its name line.
+    function likeable(el, meta, comment) {
+        const line = document.createElement('div');
+        line.className = 'vc-meta-line';
+        line.append(meta);
+        if (!comment.id) return line;   // not posted yet
+        const state = likeState(comment);
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'vc-like';
+        button.innerHTML = `<span class="vc-like-count" aria-hidden="true"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path class="vc-like-line" d="${HEART}"/><path class="vc-like-fill" d="${HEART}" fill="url(#vcLikeFill)"/></svg>`;
+        const heart = button.querySelector('svg'), count = button.querySelector('.vc-like-count');
+        line.append(button);
+
+        let canvas = null, frame = 0, shownN = 0;
+        const blush = pressed => {
+            cancelAnimationFrame(frame);
+            frame = 0;
+            el.vcBlush = null;
+            if (!state.on) {
+                const old = canvas;
+                canvas = null;
+                blushSizes?.unobserve(el);
+                if (!old) return;
+                if (calm.matches) { old.remove(); return; }
+                old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 280, easing: 'ease-out', fill: 'forwards' }).onfinish = () => old.remove();
+                return;
+            }
+            if (!canvas) {
+                canvas = document.createElement('canvas');
+                canvas.className = 'vc-blush';
+                canvas.setAttribute('aria-hidden', 'true');
+                el.prepend(canvas);
+            }
+            const mine = canvas, settle = () => { el.vcBlush = () => drawBlush(el, heart, mine, 1); el.vcBlush(); blushSizes?.observe(el); };
+            if (!pressed || calm.matches) { requestAnimationFrame(() => { if (canvas === mine && !frame) settle(); }); return; }
+            let start = 0;
+            const step = now => {
+                start = start || now;
+                const t = Math.min(1, (now - start) / 900);
+                if (t === 1) { frame = 0; settle(); return; }
+                drawBlush(el, heart, mine, t);
+                frame = requestAnimationFrame(step);
+            };
+            frame = requestAnimationFrame(step);
+        };
+        const view = { el, show(pressed) {
+            const changed = button.classList.contains('is-on') !== state.on;
+            button.classList.toggle('is-on', state.on);
+            button.setAttribute('aria-pressed', String(state.on));
+            button.setAttribute('aria-label', `Like ${comment.author ? 'Vibhore' : meta.dataset.name || 'this'}’s comment${state.n ? ` (${state.n} ${state.n === 1 ? 'like' : 'likes'})` : ''}`);
+            if (state.n !== shownN) {
+                const up = state.n > shownN, old = document.createElement('b'), next = document.createElement('b');
+                old.textContent = shownN || ''; next.textContent = state.n || '';
+                count.replaceChildren(next);
+                if (pressed && !calm.matches) {   // the number rolls over, up for a like and down for one taken back
+                    count.append(old);
+                    old.className = 'is-old';
+                    const roll = { duration: 280, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)', fill: 'both' };
+                    next.animate([{ transform: `translateY(${up ? 100 : -100}%)`, opacity: 0 }, { transform: 'none', opacity: 1 }], roll);
+                    old.animate([{ transform: 'none', opacity: 1 }, { transform: `translateY(${up ? -100 : 100}%)`, opacity: 0 }], roll).onfinish = () => old.remove();
+                }
+                shownN = state.n;
+            }
+            if (changed) blush(pressed);
+            if (!pressed || !changed || calm.matches) return;
+            heart.animate(state.on
+                ? [{ transform: 'scale(0.78)' }, { transform: 'scale(1.22)', offset: 0.42 }, { transform: 'scale(0.96)', offset: 0.7 }, { transform: 'none' }]
+                : [{ transform: 'scale(0.78)' }, { transform: 'scale(1.04)', offset: 0.6 }, { transform: 'none' }],
+                { duration: state.on ? 460 : 260, easing: 'cubic-bezier(0.2, 0.8, 0.3, 1)' });
+            if (state.on) el.animate([{ scale: 1 }, { scale: 0.99, offset: 0.22 }, { scale: 1.003, offset: 0.6 }, { scale: 1 }], { duration: 460, easing: 'ease-out' });
+        } };
+        state.views.add(view);
+        view.show(false);
+
+        button.addEventListener('click', event => {
+            event.stopPropagation();
+            setLike(state, !state.on, state.n + (state.on ? -1 : 1), view);
+            if (state.on) { try { navigator.vibrate?.(12); } catch (_) { /* optional */ } }
+            clearTimeout(state.timer);
+            state.timer = setTimeout(() => sendLike(state), 350);
+        });
+        // Space and Enter press the heart here; they do not also play or pause the reel.
+        for (const type of ['keydown', 'keyup']) button.addEventListener(type, event => event.stopPropagation());
+        return line;
+    }
+    // A page left within a moment of a press still sends it.
+    addEventListener('pagehide', () => likeStates.forEach(state => { clearTimeout(state.timer); sendLike(state); }));
+    document.body.insertAdjacentHTML('beforeend', '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="vcLikeFill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#F2282B"/><stop offset="1" stop-color="#FF2C9D"/></linearGradient></svg>');
 
     function visitorPill(comment, fresh) {
         const pill = document.createElement('div');
@@ -179,10 +348,9 @@
         avatarInto(icon, comment);
         const body = document.createElement('div');
         body.className = 'vc-visitor-body';
-        const meta = metaFor(comment);
         const text = document.createElement('span');
         text.textContent = comment.text;
-        body.append(meta, text);
+        body.append(likeable(pill, metaFor(comment), comment), text);
         pill.append(icon, body);
         return pill;
     }
@@ -278,7 +446,6 @@
     // Pills enter one after another, rising into place: the whole column each time its reel comes on screen, and
     // any comment that arrives while the reel is already showing. Without this a comment fetched after the column
     // had faded in simply appeared. Pills in a pile (edgeEffect sets their animation to none) stay as they are.
-    const calm = matchMedia('(prefers-reduced-motion: reduce)');
     const ENTER_STEP = 0.07, ENTER_MAX = 8;
     function enter(pills, start) {
         if (calm.matches) return;
@@ -498,11 +665,10 @@
         avatarInto(icon, comment);
         const body = document.createElement('div');
         body.className = 'info-panel-comment-text';
-        const meta = metaFor(comment);
         const text = document.createElement('span');
         text.className = 'vc-sheet-text';
         text.textContent = comment.text;
-        body.append(meta, text);
+        body.append(likeable(row, metaFor(comment), comment), text);
         row.append(icon, body);
         return row;
     }

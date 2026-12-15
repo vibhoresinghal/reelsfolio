@@ -102,6 +102,10 @@ export default {
                 return handleCommentPost(request, env, headers);
             }
 
+            if (request.method === 'POST' && url.pathname === '/comments/like') {
+                return handleCommentLike(request, env, headers);
+            }
+
             if (request.method === 'POST' && url.pathname === '/events') {
                 return handleEvent(request, env, headers);
             }
@@ -209,6 +213,17 @@ async function ensureCommentsTable(env) {
         `),
         env.ANALYTICS.prepare('CREATE INDEX IF NOT EXISTS idx_comment_blocks_ip ON comment_blocks(ip_hash)'),
         env.ANALYTICS.prepare('CREATE INDEX IF NOT EXISTS idx_comment_blocks_visitor ON comment_blocks(visitor_id)'),
+        // One row per visitor per comment, so a visitor's like counts once however often it is sent.
+        env.ANALYTICS.prepare(`
+            CREATE TABLE IF NOT EXISTS comment_likes (
+                comment_id INTEGER NOT NULL,
+                visitor_id TEXT NOT NULL,
+                ip_hash TEXT,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (comment_id, visitor_id)
+            )
+        `),
+        env.ANALYTICS.prepare('CREATE INDEX IF NOT EXISTS idx_comment_likes_ip ON comment_likes(ip_hash, created_at)'),
     ]);
     commentsTableReady = true;
 }
@@ -237,7 +252,8 @@ const guestNumber = seed => {
 
 function publicComment(row) {
     return { id: row.id, videoId: row.video_id, text: row.text, name: row.name || '', time: row.created_at,
-        seed: row.avatar_seed || String(row.id), ...(row.author ? { author: true } : {}) };
+        seed: row.avatar_seed || String(row.id), ...(row.author ? { author: true } : {}),
+        ...(row.likes ? { likes: Number(row.likes) } : {}) };
 }
 
 async function loadComments(env) {
@@ -246,7 +262,8 @@ async function loadComments(env) {
     const now = Date.now();
     if (commentsMemo.value && now - commentsMemo.at < 5000) return commentsMemo.value;
     const result = await env.ANALYTICS.prepare(`
-        SELECT id, video_id, text, name, avatar_seed, created_at, (ip_hash = 'author') AS author FROM comments
+        SELECT id, video_id, text, name, avatar_seed, created_at, (ip_hash = 'author') AS author, l.n AS likes
+        FROM comments LEFT JOIN (SELECT comment_id, COUNT(*) AS n FROM comment_likes GROUP BY comment_id) l ON l.comment_id = id
         WHERE status = 'visible' ORDER BY created_at ASC, id ASC LIMIT 5000
     `).all();
     const byVideo = {};
@@ -305,6 +322,43 @@ async function handleCommentPost(request, env, headers) {
     `).bind(videoId, text, name || null, visitorId || null, seed, ipHash, now, blocked ? 'hidden' : 'visible').first();
     commentsMemo = { value: null, at: 0 };
     return json({ comment: publicComment(row) }, 200, headers);
+}
+
+// { commentId, visitorId, liked }: sets whether this visitor likes the comment, rather than adding one, so a repeat
+// changes nothing. Answers with the comment's likes and the time, which comments.js compares with X-Comments-At to
+// tell whether a list it holds already includes the change.
+const COMMENT_LIKES_PER_MINUTE = 40;
+const COMMENT_LIKES_PER_DAY = 400;
+const COMMENT_LIKES_PER_ADDRESS = 10;   // on one comment: room for a shared office, not for a script making up visitors
+async function handleCommentLike(request, env, headers) {
+    if (!env.ANALYTICS) return json({ error: 'unavailable' }, 503, headers);
+    let body;
+    try { body = await readJson(request); } catch (_) { body = null; }
+    const id = body && body.commentId, visitorId = body && body.visitorId, liked = body && body.liked;
+    if (!Number.isInteger(id) || id <= 0 || !sessionIdOk(visitorId) || typeof liked !== 'boolean') return json({ error: 'bad_request' }, 400, headers);
+    await ensureCommentsTable(env);
+    const db = env.ANALYTICS, now = Date.now();
+    const comment = await db.prepare("SELECT id FROM comments WHERE id = ? AND status = 'visible'").bind(id).first();
+    if (!comment) return json({ error: 'Not found' }, 404, headers);
+    if (liked) {
+        const ip = request.headers.get('CF-Connecting-IP') || request.headers.get('X-Forwarded-For') || 'unknown';
+        const ipHash = (await sha256(`${env.COMMENT_SALT || 'reelsfolio-comments'}:${ip}`)).slice(0, 32);
+        const recent = await db.prepare(`
+            SELECT SUM(created_at > ?) AS minute, SUM(created_at > ?) AS day, SUM(comment_id = ? AND visitor_id != ?) AS here
+            FROM comment_likes WHERE ip_hash = ?
+        `).bind(now - 60000, now - 86400000, id, visitorId, ipHash).first();
+        if (Number(recent?.minute) >= COMMENT_LIKES_PER_MINUTE || Number(recent?.day) >= COMMENT_LIKES_PER_DAY
+            || Number(recent?.here) >= COMMENT_LIKES_PER_ADDRESS) return json({ error: 'slow_down' }, 429, headers);
+        // As with comments, a blocked person is not told; their like is just not kept.
+        const blocked = await db.prepare('SELECT 1 FROM comment_blocks WHERE ip_hash = ? OR visitor_id = ? LIMIT 1').bind(ipHash, visitorId).first();
+        if (!blocked) await db.prepare('INSERT OR IGNORE INTO comment_likes (comment_id, visitor_id, ip_hash, created_at) VALUES (?, ?, ?, ?)')
+            .bind(id, visitorId, ipHash, now).run();
+    } else {
+        await db.prepare('DELETE FROM comment_likes WHERE comment_id = ? AND visitor_id = ?').bind(id, visitorId).run();
+    }
+    const row = await db.prepare('SELECT COUNT(*) AS n FROM comment_likes WHERE comment_id = ?').bind(id).first();
+    commentsMemo = { value: null, at: 0 };
+    return json({ commentId: id, liked, likes: Number(row?.n) || 0, at: Date.now() }, 200, headers);
 }
 
 // Newest first, a page at a time: ?before=<time>:<id> continues after the last comment of the previous page.

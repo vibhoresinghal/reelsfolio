@@ -56,6 +56,16 @@ CREATE TABLE IF NOT EXISTS comments (
 CREATE INDEX IF NOT EXISTS idx_comments_video ON comments(video_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_comments_ip ON comments(ip_hash, created_at);
 
+-- Likes on comments: one row per visitor per comment.
+CREATE TABLE IF NOT EXISTS comment_likes (
+    comment_id INTEGER NOT NULL,
+    visitor_id TEXT NOT NULL,
+    ip_hash TEXT,
+    created_at INTEGER NOT NULL,
+    PRIMARY KEY (comment_id, visitor_id)
+);
+CREATE INDEX IF NOT EXISTS idx_comment_likes_ip ON comment_likes(ip_hash, created_at);
+
 -- People blocked from commenting, by browser visitor id and by salted address hash. Their new comments are kept hidden.
 CREATE TABLE IF NOT EXISTS comment_blocks (
   id INTEGER PRIMARY KEY AUTOINCREMENT,

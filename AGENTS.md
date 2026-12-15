@@ -71,6 +71,10 @@ Keep these when changing the page:
   visible comments in one request; `POST /comments` posts one, live at once. The worker caps length, refuses
   links and repeats, allows three a minute and twenty a day per address (kept only as a salted hash; set the
   `COMMENT_SALT` secret to change the salt), and quietly drops posts that fill the hidden `website` field.
+- Visitors can like a comment: a small heart at the end of its name line, and a ripple of dither that leaves a faint
+  glow (`likeable` and `drawBlush` in `comments.js`). `POST /comments/like` sets or clears one like per visitor per
+  comment (table `comment_likes`; 40 a minute, 400 a day and 10 on one comment per address), and `/comments/all` carries
+  the counts. Which ones this visitor liked is only in their browser (localStorage `reelfolio.comments.likes`).
 - The dashboard's Comments tab lists them all and can hide or show one (`/analytics/comments`, token needed).
 - A visitor who signed a visible comment goes by that name in the dashboard (their latest), instead of
   "Visitor 12", and can be searched by it. Comments carry the same analytics visitor id as the visits.
