@@ -1721,3 +1721,10 @@ html.is-dark .comment-toast, html.is-dark .comment-bar { background: #2a2925; co
 html.is-dark .comment-toast .text-button, html.is-dark .comment-bar .text-button, html.is-dark .comment-bar .soft-button:not(.is-danger), html.is-dark .comment-bar .icon-button { color: var(--ink); }
 html.is-dark .comment-bar .soft-button.is-danger { background: #b4553b; color: #fff; }
 .comment-list.is-selecting { padding-bottom: 96px; }
+.comment-flag { padding: 1px 7px; border-radius: 999px; background: color-mix(in srgb, var(--down) 12%, transparent); color: var(--down); font-size: 10.5px; font-style: normal; font-weight: 600; letter-spacing: .02em; align-self: center; }
+.is-blocked-tab .comment-tools, .is-blocked-tab #clearCommentFilters { display: none; }
+.is-blocked-tab .comment-context { padding-top: 14px; }
+.block-row .comment-avatar .ui-icon { width: 16px; height: 16px; }
+.block-row .block-meta { color: var(--muted); font-size: 12.5px; }
+.comment-actions.is-shown { opacity: 1; align-self: center; }
+.comment-actions.is-shown .soft-button { min-height: 34px; padding-block: 0; font-size: 12px; }

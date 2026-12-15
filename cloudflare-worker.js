@@ -144,6 +144,18 @@ export default {
                     return handleCommentBulk(request, env, headers);
                 }
 
+                if (request.method === 'GET' && url.pathname === '/analytics/blocks') {
+                    return handleBlockList(env, headers);
+                }
+
+                if (request.method === 'POST' && url.pathname === '/analytics/blocks') {
+                    return handleBlockAdd(request, env, headers);
+                }
+
+                if (request.method === 'POST' && url.pathname === '/analytics/blocks/remove') {
+                    return handleBlockRemove(request, env, headers);
+                }
+
                 const commentMatch = url.pathname.match(/^\/analytics\/comments\/(\d+)$/);
                 if (request.method === 'POST' && commentMatch) {
                     return handleCommentStatus(Number(commentMatch[1]), request, env, headers);
@@ -186,6 +198,17 @@ async function ensureCommentsTable(env) {
         `),
         env.ANALYTICS.prepare('CREATE INDEX IF NOT EXISTS idx_comments_video ON comments(video_id, created_at)'),
         env.ANALYTICS.prepare('CREATE INDEX IF NOT EXISTS idx_comments_ip ON comments(ip_hash, created_at)'),
+        env.ANALYTICS.prepare(`
+            CREATE TABLE IF NOT EXISTS comment_blocks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                visitor_id TEXT,
+                ip_hash TEXT,
+                label TEXT,
+                created_at INTEGER NOT NULL
+            )
+        `),
+        env.ANALYTICS.prepare('CREATE INDEX IF NOT EXISTS idx_comment_blocks_ip ON comment_blocks(ip_hash)'),
+        env.ANALYTICS.prepare('CREATE INDEX IF NOT EXISTS idx_comment_blocks_visitor ON comment_blocks(visitor_id)'),
     ]);
     commentsTableReady = true;
 }
@@ -271,11 +294,15 @@ async function handleCommentPost(request, env, headers) {
         return json({ error: 'slow_down', message: 'That is a lot of comments. Try again in a bit.' }, 429, headers);
     }
 
+    // A blocked person is not told: their comment is kept, hidden, and they get the usual answer.
+    const blocked = await env.ANALYTICS.prepare(`
+        SELECT 1 FROM comment_blocks WHERE ip_hash = ? OR (visitor_id IS NOT NULL AND visitor_id = ?) LIMIT 1
+    `).bind(ipHash, visitorId || null).first();
     const row = await env.ANALYTICS.prepare(`
-        INSERT INTO comments (video_id, text, name, visitor_id, avatar_seed, ip_hash, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO comments (video_id, text, name, visitor_id, avatar_seed, ip_hash, created_at, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         RETURNING id, video_id, text, name, avatar_seed, created_at
-    `).bind(videoId, text, name || null, visitorId || null, seed, ipHash, now).first();
+    `).bind(videoId, text, name || null, visitorId || null, seed, ipHash, now, blocked ? 'hidden' : 'visible').first();
     commentsMemo = { value: null, at: 0 };
     return json({ comment: publicComment(row) }, 200, headers);
 }
@@ -288,13 +315,15 @@ async function handleCommentList(url, env, headers) {
     const after = Number.isFinite(beforeTime) && Number.isFinite(beforeId) && beforeTime > 0;
     const result = await env.ANALYTICS.prepare(`
         SELECT id, video_id AS videoId, text, name, visitor_id AS visitorId, avatar_seed, created_at AS time, status,
-            (ip_hash = 'author') AS author
+            (ip_hash = 'author') AS author,
+            (SELECT b.id FROM comment_blocks b WHERE b.ip_hash = comments.ip_hash
+                OR (b.visitor_id IS NOT NULL AND b.visitor_id = comments.visitor_id) LIMIT 1) AS blockId
         FROM comments ${after ? 'WHERE created_at < ?1 OR (created_at = ?1 AND id < ?2)' : ''}
         ORDER BY created_at DESC, id DESC LIMIT ${limit + 1}
     `).bind(...(after ? [beforeTime, beforeId] : [])).all();
     const rows = result.results || [];
-    const comments = rows.slice(0, limit).map(({ avatar_seed: seed, author, ...row }) =>
-        ({ ...row, guest: guestNumber(seed || String(row.id)), ...(author ? { author: true } : {}) }));
+    const comments = rows.slice(0, limit).map(({ avatar_seed: seed, author, blockId, ...row }) =>
+        ({ ...row, guest: guestNumber(seed || String(row.id)), ...(author ? { author: true } : {}), ...(blockId && !author ? { blockId } : {}) }));
     const last = comments[comments.length - 1];
     return json({ comments, next: rows.length > limit && last ? `${last.time}:${last.id}` : null }, 200, headers);
 }
@@ -320,6 +349,58 @@ async function handleCommentBulk(request, env, headers) {
     const changed = results.reduce((sum, r) => sum + Number((r.meta && r.meta.changes) || 0), 0);
     commentsMemo = { value: null, at: 0 };
     return json({ action, changed }, 200, headers);
+}
+
+// Blocking: { commentId } blocks whoever wrote that comment, by their browser's visitor id and by their address
+// (as the salted hash comments keep), and hides everything already posted from either. The author cannot be blocked.
+async function handleBlockAdd(request, env, headers) {
+    let body;
+    try { body = await readJson(request); } catch (_) { body = null; }
+    const commentId = Number(body && body.commentId);
+    if (!Number.isInteger(commentId) || commentId <= 0) return json({ error: 'commentId is needed' }, 400, headers);
+    await ensureCommentsTable(env);
+    const comment = await env.ANALYTICS.prepare('SELECT id, name, visitor_id, avatar_seed, ip_hash FROM comments WHERE id = ?').bind(commentId).first();
+    if (!comment) return json({ error: 'Not found' }, 404, headers);
+    if (comment.ip_hash === 'author') return json({ error: 'You cannot block yourself' }, 400, headers);
+    const ipHash = comment.ip_hash && comment.ip_hash !== 'unknown' ? comment.ip_hash : null;
+    const label = comment.name || 'Guest ' + guestNumber(comment.avatar_seed || String(comment.id));
+    const block = await env.ANALYTICS.prepare(`
+        INSERT INTO comment_blocks (visitor_id, ip_hash, label, created_at) VALUES (?, ?, ?, ?)
+        RETURNING id, label, created_at AS time
+    `).bind(comment.visitor_id || null, ipHash, label, Date.now()).first();
+    const hidden = await env.ANALYTICS.prepare(`
+        UPDATE comments SET status = 'hidden'
+        WHERE status = 'visible' AND ip_hash != 'author'
+          AND ((? IS NOT NULL AND ip_hash = ?) OR (? IS NOT NULL AND visitor_id = ?))
+        RETURNING id
+    `).bind(ipHash, ipHash, comment.visitor_id || null, comment.visitor_id || null).all();
+    commentsMemo = { value: null, at: 0 };
+    return json({ block, hiddenIds: (hidden.results || []).map(r => r.id) }, 200, headers);
+}
+
+async function handleBlockList(env, headers) {
+    await ensureCommentsTable(env);
+    const result = await env.ANALYTICS.prepare(`
+        SELECT b.id, b.label, b.created_at AS time,
+            (SELECT COUNT(*) FROM comments c WHERE c.ip_hash != 'author'
+                AND (c.ip_hash = b.ip_hash OR (b.visitor_id IS NOT NULL AND c.visitor_id = b.visitor_id))) AS comments,
+            (SELECT MAX(c.created_at) FROM comments c WHERE c.ip_hash != 'author'
+                AND (c.ip_hash = b.ip_hash OR (b.visitor_id IS NOT NULL AND c.visitor_id = b.visitor_id))) AS lastTime
+        FROM comment_blocks b ORDER BY b.created_at DESC LIMIT 500
+    `).all();
+    return json({ blocks: result.results || [] }, 200, headers);
+}
+
+// Unblocking lets new comments through again. Comments hidden while blocked stay hidden until put back.
+async function handleBlockRemove(request, env, headers) {
+    let body;
+    try { body = await readJson(request); } catch (_) { body = null; }
+    const id = Number(body && body.id);
+    if (!Number.isInteger(id) || id <= 0) return json({ error: 'id is needed' }, 400, headers);
+    await ensureCommentsTable(env);
+    const row = await env.ANALYTICS.prepare('DELETE FROM comment_blocks WHERE id = ? RETURNING id').bind(id).first();
+    if (!row) return json({ error: 'Not found' }, 404, headers);
+    return json({ removed: id }, 200, headers);
 }
 
 async function handleCommentStatus(id, request, env, headers) {

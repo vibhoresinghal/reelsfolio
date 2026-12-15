@@ -132,6 +132,46 @@ test('the dashboard can hide, show and delete many comments at once, behind the 
     assert.deepEqual((await w.call('GET', '/comments/all')).body.t1v1.map(c => c.text), ['four'], 'deleted ones leave the site at once');
 });
 
+test('blocking someone hides what they posted and quietly hides what they post next, from either their browser or their address', async () => {
+    const w = worker(), auth = {Authorization: 'Bearer secret'};
+    const mean = (await post(w, {text: 'you are a fraud', visitorId: 'visitor-hater1'}, '9.9.9.9')).body.comment;
+    await post(w, {text: 'still a fraud', visitorId: 'visitor-hater1', videoId: 't1v2'}, '9.9.9.9');
+    await post(w, {text: 'lovely work', visitorId: 'visitor-friend'}, '1.1.1.1');
+    assert.equal((await w.call('POST', '/analytics/blocks', {commentId: mean.id})).status, 401);
+    const blocked = await w.call('POST', '/analytics/blocks', {commentId: mean.id}, auth);
+    assert.equal(blocked.status, 200);
+    assert.equal(blocked.body.hiddenIds.length, 2, 'both of their comments are hidden');
+    const site = async () => Object.values((await w.call('GET', '/comments/all')).body).flat().map(c => c.text);
+    assert.deepEqual(await site(), ['lovely work']);
+
+    // A new post, from a cleared browser on the same address, or from their browser on another network.
+    const again = await post(w, {text: 'new browser, same me', visitorId: 'visitor-hater2'}, '9.9.9.9');
+    assert.equal(again.status, 200, 'they are not told');
+    await post(w, {text: 'other network', visitorId: 'visitor-hater1'}, '7.7.7.7');
+    assert.deepEqual(await site(), ['lovely work']);
+    const list = (await w.call('GET', '/analytics/comments', undefined, auth)).body.comments;
+    assert.deepEqual(list.filter(c => c.blockId).map(c => c.text).sort(), ['new browser, same me', 'other network', 'still a fraud', 'you are a fraud']);
+    assert.ok(!list.find(c => c.text === 'lovely work').blockId);
+
+    const blocks = (await w.call('GET', '/analytics/blocks', undefined, auth)).body.blocks;
+    assert.equal(blocks.length, 1);
+    assert.match(blocks[0].label, /^Guest \d{3}$/);
+    assert.equal(blocks[0].comments, 4);
+
+    assert.equal((await w.call('POST', '/analytics/blocks/remove', {id: blocks[0].id}, auth)).status, 200);
+    assert.equal((await post(w, {text: 'sorry', visitorId: 'visitor-hater1', videoId: 't1v3'}, '6.6.6.6')).status, 200);
+    assert.deepEqual((await site()).sort(), ['lovely work', 'sorry'], 'unblocked: new comments show; old ones stay hidden');
+    assert.equal((await w.call('POST', '/analytics/blocks/remove', {id: blocks[0].id}, auth)).status, 404);
+});
+
+test('the author cannot be blocked', async () => {
+    const w = worker(), auth = {Authorization: 'Bearer secret'};
+    await w.call('GET', '/comments/all');
+    const {lastInsertRowid} = w.database.db.prepare("INSERT INTO comments (video_id, text, ip_hash, created_at, status) VALUES ('t1v1', 'mine', 'author', 1, 'visible')").run();
+    assert.equal((await w.call('POST', '/analytics/blocks', {commentId: Number(lastInsertRowid)}, auth)).status, 400);
+    assert.equal((await w.call('POST', '/analytics/blocks', {commentId: 999}, auth)).status, 404);
+});
+
 test('the dashboard reads comments a page at a time, newest first', async () => {
     const w = worker(), auth = {Authorization: 'Bearer secret'};
     await w.call('GET', '/comments/all');

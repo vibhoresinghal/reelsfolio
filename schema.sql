@@ -55,3 +55,14 @@ CREATE TABLE IF NOT EXISTS comments (
 
 CREATE INDEX IF NOT EXISTS idx_comments_video ON comments(video_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_comments_ip ON comments(ip_hash, created_at);
+
+-- People blocked from commenting, by browser visitor id and by salted address hash. Their new comments are kept hidden.
+CREATE TABLE IF NOT EXISTS comment_blocks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  visitor_id TEXT,
+  ip_hash TEXT,
+  label TEXT,
+  created_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_comment_blocks_ip ON comment_blocks(ip_hash);
+CREATE INDEX IF NOT EXISTS idx_comment_blocks_visitor ON comment_blocks(visitor_id);

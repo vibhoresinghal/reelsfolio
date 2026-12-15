@@ -7,6 +7,8 @@ const TOKEN_KEY = 'rf_analytics_token';
 const PAGE = 20;
 // Shared 24px icons keep navigation, actions and activity visually consistent.
 const ICONS = {
+    "restore": "<path d=\"M3 12a9 9 0 1 0 3-6.7L3 8\"/><path d=\"M3 3v5h5\"/>",
+    "block": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m5.6 5.6 12.8 12.8\"/>",
     "trash": "<path d=\"M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3\"/>",
     "comment": "<path d=\"M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12Z\"/>",
     "eye-off": "<path d=\"M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c5 0 9 4.5 10 7a13 13 0 0 1-2.6 3.6M6.6 6.6A13 13 0 0 0 2 12c1 2.5 5 7 10 7a9.7 9.7 0 0 0 4.4-1M9.9 9.9a3 3 0 0 0 4.2 4.2\"/>",
@@ -784,33 +786,36 @@ function readRoute() {
 // Each tab keeps its own scroll position when you come back to it from the tab bar.
 const viewScroll = {};
 // Comments: every one the worker has, newest first, read a page of 1,000 at a time. Loaded when the tab opens and on
-// refresh. Three tabs split them the way moderation needs: on the site, hidden, and your own notes, each with its count
-// under the current search, project and person. Rows show 50 at a time and more load as you scroll.
-// Acting is quick and forgiving: hide, show and delete happen at once with an Undo in a toast. A delete waits six
-// seconds before it reaches the server (sooner if the page closes), so Undo really brings it back.
-const COMMENT_PAGE = 50, UNDO_MS = 6000;
+// refresh. Tabs split them the way moderation needs: on the site, deleted, your own notes, and the people you blocked,
+// each with its count under the current search, project and person. Rows show 50 at a time; more load as you scroll.
+// Deleting takes a comment off the site and keeps it in Deleted, where it can be restored; nothing is erased for good.
+// Each action happens at once with an Undo in a toast.
+const COMMENT_PAGE = 50, UNDO_MS = 6000;  // the toast's time on screen
 let comments = null, commentsError = '', commentPerson = '', commentLimit = COMMENT_PAGE, commentsLoading = 0;
-let commentTab = 'visible', selecting = false, lastPicked = null, pendingDelete = null;
+let commentTab = 'visible', selecting = false, lastPicked = null, blocks = [];
 const pickedComments = new Set();
+async function loadBlocks() {
+    try { blocks = (await api('/analytics/blocks')).blocks || []; renderComments(); } catch (_) {}
+}
 async function loadComments() {
     const run = ++commentsLoading;
+    loadBlocks();
     try {
         let all = [], next = '';
         for (let page = 0; page < 50; page++) {
             const body = await api('/analytics/comments' + (next ? '?before=' + encodeURIComponent(next) : ''));
             if (run !== commentsLoading) return;
             all = all.concat(body.comments || []);
-            if (page === 0 || !body.next) { comments = withoutPending(all); commentsError = ''; renderComments(); }
+            if (page === 0 || !body.next) { comments = all; commentsError = ''; renderComments(); }
             if (!body.next) break;
             next = body.next;
         }
-        comments = withoutPending(all);
+        comments = all;
         const ids = new Set(comments.map(c => Number(c.id)));
         for (const id of pickedComments) if (!ids.has(id)) pickedComments.delete(id);
     } catch (error) { if (error.auth) return reportError(error); commentsError = error.message; }
     renderComments();
 }
-const withoutPending = list => pendingDelete ? list.filter(c => !pendingDelete.ids.has(Number(c.id))) : list;
 function periodStart() {
     if (range === 'all') return 0;
     const start = new Date();
@@ -834,7 +839,7 @@ function dayLabel(ts) {
     if (days === 1) return 'Yesterday';
     return d.toLocaleDateString('en-US', {weekday: days < 7 ? 'long' : undefined, month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? {year: 'numeric'} : {})});
 }
-const tabOf = c => c.author ? 'mine' : c.status === 'hidden' ? 'hidden' : 'visible';
+const tabOf = c => c.author ? 'mine' : c.status === 'hidden' ? 'deleted' : 'visible';
 function commentFiltering() { return !!($('commentSearch').value.trim() || $('commentProject').value || commentPerson); }
 // Everything in the period that passes search, project and person, before the tab is applied.
 function matchingComments() {
@@ -857,18 +862,20 @@ function commentRow(c) {
     return `<article class="comment-row${picked ? ' is-picked' : ''}" data-row="${id}">
         <div class="comment-lead">${commenterMark(c)}<label class="comment-pick"><input type="checkbox" data-pick="${id}" ${picked ? 'checked' : ''}><span class="sr-only">Select the comment by ${esc(who)}</span></label></div>
         <div class="comment-main">
-            <p class="comment-head"><button class="comment-who" data-person="${esc(commenterKey(c))}" title="All comments by ${esc(who)}">${esc(who)}</button><span class="comment-dot" aria-hidden="true">·</span><button class="comment-project" data-comment-project="${esc(key)}" title="Only comments on ${esc(clipName(c.videoId))}">${esc(PROJECT_SHORT[key] || clipName(c.videoId))}</button><span class="comment-dot" aria-hidden="true">·</span><time class="numeric" datetime="${time.toISOString()}" title="${esc(stamp(c.time))}">${esc(time.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}))}</time></p>
+            <p class="comment-head"><button class="comment-who" data-person="${esc(commenterKey(c))}" title="All comments by ${esc(who)}">${esc(who)}</button>${c.blockId ? '<span class="comment-flag">Blocked</span>' : ''}<span class="comment-dot" aria-hidden="true">·</span><button class="comment-project" data-comment-project="${esc(key)}" title="Only comments on ${esc(clipName(c.videoId))}">${esc(PROJECT_SHORT[key] || clipName(c.videoId))}</button><span class="comment-dot" aria-hidden="true">·</span><time class="numeric" datetime="${time.toISOString()}" title="${esc(stamp(c.time))}">${esc(time.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}))}</time></p>
             <p class="comment-text">${esc(c.text)}</p>
         </div>
         <div class="comment-actions">
-            <button class="icon-button comment-act" data-act="${hidden ? 'show' : 'hide'}" data-id="${id}" aria-label="${hidden ? 'Put back on the site' : 'Hide from the site'}: comment by ${esc(who)}" data-tip="${hidden ? 'Put back' : 'Hide'}">${icon(hidden ? 'eye' : 'eye-off')}</button>
-            <button class="icon-button comment-act is-danger" data-act="delete" data-id="${id}" aria-label="Delete the comment by ${esc(who)}" data-tip="Delete">${icon('trash')}</button>
+            ${hidden ? `<button class="icon-button comment-act" data-act="show" data-id="${id}" aria-label="Restore the comment by ${esc(who)}" data-tip="Restore">${icon('restore')}</button>` : ''}
+            ${c.author || c.blockId ? '' : `<button class="icon-button comment-act" data-act="block" data-id="${id}" aria-label="Block ${esc(who)}" data-tip="Block">${icon('block')}</button>`}
+            ${hidden ? '' : `<button class="icon-button comment-act is-danger" data-act="hide" data-id="${id}" aria-label="Delete the comment by ${esc(who)}" data-tip="Delete">${icon('trash')}</button>`}
         </div>
     </article>`;
 }
 function renderTabs(matching) {
-    const counts = {visible: 0, hidden: 0, mine: 0};
+    const counts = {visible: 0, deleted: 0, mine: 0};
     for (const c of matching) counts[tabOf(c)]++;
+    counts.blocked = blocks.length;
     for (const tab of $('commentTabs').querySelectorAll('[data-tab]')) {
         tab.setAttribute('aria-selected', String(tab.dataset.tab === commentTab));
         tab.tabIndex = tab.dataset.tab === commentTab ? 0 : -1;
@@ -878,12 +885,12 @@ function renderTabs(matching) {
 }
 function renderPersonCard() {
     const card = $('commentPerson'), theirs = commentPerson ? (comments || []).filter(c => commenterKey(c) === commentPerson) : [];
-    card.hidden = !theirs.length;
+    card.hidden = !theirs.length || commentTab === 'blocked';
     if (!theirs.length) { card.innerHTML = ''; return; }
     const c = theirs[0], hidden = theirs.filter(x => x.status === 'hidden').length, first = theirs[theirs.length - 1];
     const visits = !c.author && sessions.some(s => s.visitor_id === c.visitorId);
-    card.innerHTML = `${commenterMark(c, 'is-large')}<div class="person-main"><strong>${esc(commenterLabel(c))}</strong><span>${number(theirs.length)} ${theirs.length === 1 ? 'comment' : 'comments'}${hidden ? ` · ${number(hidden)} hidden` : ''} · first commented ${esc(/^[A-Z][a-z]+day$|^Today$|^Yesterday$/.test(dayLabel(first.time)) ? dayLabel(first.time).replace(/^(Today|Yesterday)$/, m => m.toLowerCase()) : 'on ' + dayLabel(first.time))}</span></div>
-        <div class="person-actions">${visits ? `<button class="soft-button" data-guest="${esc(c.visitorId)}">${icon('visitors')}Visits</button>` : ''}${theirs.some(x => x.status !== 'hidden') && !c.author ? `<button class="soft-button" data-person-act="hide">${icon('eye-off')}Hide all</button>` : ''}<button class="soft-button is-danger" data-person-act="delete">${icon('trash')}Delete all</button><button class="icon-button" data-person-clear aria-label="Back to all comments">${icon('close')}</button></div>`;
+    card.innerHTML = `${commenterMark(c, 'is-large')}<div class="person-main"><strong>${esc(commenterLabel(c))}</strong><span>${number(theirs.length)} ${theirs.length === 1 ? 'comment' : 'comments'}${c.blockId ? ' · <em class="comment-flag">Blocked</em>' : ''}${hidden ? ` · ${number(hidden)} deleted` : ''} · first commented ${esc(/^[A-Z][a-z]+day$|^Today$|^Yesterday$/.test(dayLabel(first.time)) ? dayLabel(first.time).replace(/^(Today|Yesterday)$/, m => m.toLowerCase()) : 'on ' + dayLabel(first.time))}</span></div>
+        <div class="person-actions">${visits ? `<button class="soft-button" data-guest="${esc(c.visitorId)}">${icon('visitors')}Visits</button>` : ''}${c.author ? '' : c.blockId ? `<button class="soft-button" data-person-act="unblock">${icon('block')}Unblock</button>` : `<button class="soft-button" data-person-act="block">${icon('block')}Block</button>`}${theirs.some(x => x.status === 'hidden') ? `<button class="soft-button" data-person-act="show">${icon('restore')}Restore all</button>` : ''}${theirs.some(x => x.status !== 'hidden') ? `<button class="soft-button is-danger" data-person-act="hide">${icon('trash')}Delete all</button>` : ''}<button class="icon-button" data-person-clear aria-label="Back to all comments">${icon('close')}</button></div>`;
 }
 function renderCommentBar(shown) {
     const bar = $('commentBar'), n = pickedComments.size;
@@ -896,9 +903,8 @@ function renderCommentBar(shown) {
     $('commentBarCount').textContent = n ? `${number(n)} selected` : 'Tap comments to select';
     $('pickAllComments').textContent = allPicked ? 'Select none' : `Select all ${number(shown.length)}`;
     $('pickAllComments').hidden = !shown.length;
-    $('bulkHide').hidden = !picked.some(c => c.status !== 'hidden');
     $('bulkShow').hidden = !picked.some(c => c.status === 'hidden');
-    $('bulkDelete').hidden = !n;
+    $('bulkDelete').hidden = !picked.some(c => c.status !== 'hidden');
 }
 // Ticking boxes updates rows in place, so focus and scroll stay put.
 function syncPicks() {
@@ -908,8 +914,19 @@ function syncPicks() {
     }
     renderCommentBar(filteredComments());
 }
-const TAB_EMPTY = {visible: ['Nothing on the site', 'Comments visitors post show up here straight away.'], hidden: ['Nothing hidden', 'Comments you hide stay here, off the site, until you put them back or delete them.'], mine: ['No notes from you', 'Comments you post on the site as the author show up here.']};
-const TAB_NAME = {visible: 'On the site', hidden: 'Hidden', mine: 'Your notes'};
+const TAB_EMPTY = {visible: ['Nothing on the site', 'Comments visitors post show up here straight away.'], deleted: ['Nothing deleted', 'Comments you delete come off the site and wait here, in case you want one back.'], mine: ['No notes from you', 'Comments you post on the site as the author show up here.']};
+const TAB_NAME = {visible: 'On the site', deleted: 'Deleted', mine: 'Your notes', blocked: 'Blocked'};
+// The Blocked tab lists people, not comments: who, how many comments they have left, and Unblock.
+function renderBlocks(list) {
+    $('commentCount').textContent = blocks.length ? `${number(blocks.length)} ${blocks.length === 1 ? 'person' : 'people'} blocked` : '';
+    if (!blocks.length) { list.innerHTML = '<div class="empty comment-empty"><strong>Nobody is blocked</strong>Block someone from their comment or their card. Their comments are deleted, and anything new they post goes straight to Deleted without telling them.</div>'; return; }
+    list.innerHTML = '<div class="comment-group">' + blocks.map(b => `<article class="comment-row block-row">
+        <div class="comment-lead"><span class="comment-avatar tone-rose" aria-hidden="true">${icon('block')}</span></div>
+        <div class="comment-main"><p class="comment-head"><span class="comment-who">${esc(b.label || 'Someone')}</span></p>
+            <p class="comment-text block-meta">${number(b.comments || 0)} ${Number(b.comments) === 1 ? 'comment' : 'comments'} · blocked ${esc(shortWhen(b.time))}${b.lastTime && b.lastTime > b.time ? ` · last tried ${esc(shortWhen(b.lastTime))}` : ''}</p></div>
+        <div class="comment-actions is-shown"><button class="soft-button" data-unblock="${Number(b.id)}">Unblock</button></div>
+    </article>`).join('') + '</div>';
+}
 function renderComments() {
     const list = $('commentList');
     if (!list) return;
@@ -917,7 +934,9 @@ function renderComments() {
     if (commentsError) { $('commentCount').textContent = ''; $('commentBar').hidden = true; $('moreComments').hidden = true; list.innerHTML = `<div class="empty"><strong>Could not load comments</strong>${esc(commentsError)}<br><button class="soft-button" id="retryComments">Try again</button></div>`; return; }
     if (!comments) { list.innerHTML = '<p class="empty" role="status">Loading comments…</p>'; return; }
     syncCommentProjects();
+    $('commentTabs').closest('.comments-browser').classList.toggle('is-blocked-tab', commentTab === 'blocked');
     renderPersonCard();
+    if (commentTab === 'blocked') { renderTabs(matchingComments()); $('commentBar').hidden = true; $('moreComments').hidden = true; return renderBlocks(list); }
     const matching = matchingComments(), counts = renderTabs(matching), shown = matching.filter(c => tabOf(c) === commentTab), filtering = commentFiltering();
     const people = new Set(shown.map(commenterKey)).size;
     $('commentCount').textContent = shown.length && !commentPerson ? `${number(shown.length)} ${shown.length === 1 ? 'comment' : 'comments'}${commentTab !== 'mine' ? ` from ${number(people)} ${people === 1 ? 'person' : 'people'}` : ''}` : '';
@@ -925,7 +944,7 @@ function renderComments() {
     renderCommentBar(shown);
     $('moreComments').hidden = true;
     if (!shown.length) {
-        const elsewhere = Object.keys(counts).filter(tab => tab !== commentTab && counts[tab]);
+        const elsewhere = Object.keys(counts).filter(tab => tab !== commentTab && tab !== 'blocked' && counts[tab]);
         const hint = filtering && elsewhere.length ? `<br>${elsewhere.map(tab => `<button class="soft-button" data-tab-jump="${tab}">${number(counts[tab])} in ${TAB_NAME[tab]}</button>`).join(' ')}` : '';
         const [title, body] = filtering ? ['Nothing here matches', 'Try another tab, or clear the search.'] : periodStart() && (comments || []).some(c => tabOf(c) === commentTab) ? [TAB_EMPTY[commentTab][0] + ' in this period', 'Try a longer period above.'] : TAB_EMPTY[commentTab];
         list.innerHTML = `<div class="empty comment-empty"><strong>${esc(title)}</strong>${esc(body)}${hint}${filtering && !hint ? '<br><button class="soft-button" id="resetCommentFilters">Clear search</button>' : ''}</div>`;
@@ -961,50 +980,63 @@ function sendCommentAction(action, ids, keepalive = false) {
 function failed(error, what) { $('errorMessage').textContent = `Couldn't ${what}. ${error.message}`; $('errorBanner').hidden = false; }
 const describe = n => n === 1 ? 'Comment' : `${number(n)} comments`;
 function sortComments() { comments.sort((a, b) => b.time - a.time || b.id - a.id); }
-// Send a waiting delete now: when another one starts, the page closes, or you lock the dashboard.
-function commitDelete(keepalive = false) {
-    const pending = pendingDelete;
-    if (!pending) return;
-    pendingDelete = null; clearTimeout(pending.timer);
-    sendCommentAction('delete', pending.ids, keepalive).catch(error => {
-        if (comments) { comments = comments.concat(pending.rows); sortComments(); renderComments(); }
-        failed(error, pending.rows.length === 1 ? 'delete that comment, so it is back' : 'delete those comments, so they are back');
-    });
-}
 async function commentAction(action, ids) {
     ids = [...new Set(ids.map(Number))];
     const set = new Set(ids), rows = comments.filter(c => set.has(Number(c.id)));
     if (!rows.length) return;
     ids.forEach(id => pickedComments.delete(id));
     if (!pickedComments.size) selecting = false;
-    if (action === 'delete') {
-        commitDelete();
-        comments = comments.filter(c => !set.has(Number(c.id)));
-        pendingDelete = {ids: set, rows, timer: setTimeout(() => commitDelete(), UNDO_MS)};
-        if (commentPerson && !comments.some(c => commenterKey(c) === commentPerson)) commentPerson = '';
-        renderComments();
-        toast(`${describe(rows.length)} deleted`, () => {
-            if (!pendingDelete || pendingDelete.rows !== rows) return;
-            clearTimeout(pendingDelete.timer); pendingDelete = null;
-            comments = comments.concat(rows); sortComments(); renderComments();
-            toast(`${describe(rows.length)} restored`);
-        });
-        return;
-    }
     const before = new Map(rows.map(c => [Number(c.id), c.status])), status = action === 'hide' ? 'hidden' : 'visible';
     rows.forEach(c => { c.status = status; });
     renderComments();
     try {
         await sendCommentAction(action, ids);
-        toast(action === 'hide' ? `${describe(rows.length)} hidden from the site` : `${describe(rows.length)} back on the site`, async () => {
+        toast(action === 'hide' ? `${describe(rows.length)} deleted` : `${describe(rows.length)} restored`, async () => {
             const back = action === 'hide' ? 'show' : 'hide';
             rows.forEach(c => { c.status = before.get(Number(c.id)); }); renderComments();
             try { await sendCommentAction(back, ids); } catch (error) { rows.forEach(c => { c.status = status; }); renderComments(); failed(error, 'undo that'); }
         });
-    } catch (error) { rows.forEach(c => { c.status = before.get(Number(c.id)); }); renderComments(); failed(error, rows.length === 1 ? 'change that comment' : 'change those comments'); }
+    } catch (error) { rows.forEach(c => { c.status = before.get(Number(c.id)); }); renderComments(); failed(error, `${action === 'hide' ? 'delete' : 'restore'} ${rows.length === 1 ? 'that comment' : 'those comments'}`); }
+}
+async function postAdmin(path, body) {
+    const response = await fetch(`${WORKER}${path}`, {method: 'POST', headers: {Authorization: `Bearer ${token}`, 'Content-Type': 'application/json'}, body: JSON.stringify(body)});
+    if (!response.ok) throw new Error(`The server answered ${response.status}.`);
+    return response.json();
+}
+// Block the person who wrote this comment. Their comments are deleted at once; Undo unblocks and restores them.
+async function blockPerson(commentId) {
+    const source = comments.find(c => Number(c.id) === Number(commentId));
+    if (!source || source.author) return;
+    const who = commenterLabel(source), key = commenterKey(source);
+    try {
+        const {block, hiddenIds} = await postAdmin('/analytics/blocks', {commentId: Number(commentId)});
+        const hidden = new Set(hiddenIds.map(Number));
+        for (const c of comments) if (hidden.has(Number(c.id)) || commenterKey(c) === key) { c.blockId = block.id; if (hidden.has(Number(c.id))) c.status = 'hidden'; }
+        blocks.unshift({...block, comments: comments.filter(c => c.blockId === block.id).length});
+        renderComments();
+        toast(`${who} is blocked${hidden.size ? ` and ${number(hidden.size)} ${hidden.size === 1 ? 'comment' : 'comments'} deleted` : ''}`, async () => {
+            try {
+                await postAdmin('/analytics/blocks/remove', {id: block.id});
+                if (hidden.size) await sendCommentAction('show', hidden);
+                for (const c of comments) if (c.blockId === block.id) { delete c.blockId; if (hidden.has(Number(c.id))) c.status = 'visible'; }
+                blocks = blocks.filter(b => b.id !== block.id); renderComments();
+                toast(`${who} is unblocked`);
+            } catch (error) { failed(error, 'undo the block'); }
+        });
+    } catch (error) { failed(error, `block ${who}`); }
+}
+async function unblock(id) {
+    id = Number(id);
+    const label = blocks.find(b => b.id === id)?.label || comments.find(c => c.blockId === id) && commenterLabel(comments.find(c => c.blockId === id)) || 'They';
+    try {
+        await postAdmin('/analytics/blocks/remove', {id});
+        for (const c of comments) if (c.blockId === id) delete c.blockId;
+        blocks = blocks.filter(b => b.id !== id); renderComments();
+        toast(`${label} is unblocked. Their deleted comments stay in Deleted`);
+    } catch (error) { failed(error, `unblock ${label}`); }
 }
 function resetCommentPaging() { commentLimit = COMMENT_PAGE; }
-function setCommentTab(tab, focus = false) { if (!TAB_NAME[tab]) return; commentTab = tab; resetCommentPaging(); pickedComments.clear(); renderComments(); if (focus) $('commentTabs').querySelector(`[data-tab="${tab}"]`).focus(); }
+function setCommentTab(tab, focus = false) { if (!TAB_NAME[tab]) return; commentTab = tab; if (tab === 'blocked') commentPerson = ''; resetCommentPaging(); pickedComments.clear(); renderComments(); if (focus) $('commentTabs').querySelector(`[data-tab="${tab}"]`).focus(); }
 function clearCommentFilters() { $('commentSearch').value = ''; $('commentProject').value = ''; resetCommentPaging(); window.AnalyticsSelect?.sync(); renderComments(); }
 function stopSelecting() { selecting = false; pickedComments.clear(); lastPicked = null; syncPicks(); }
 let commentSearchTimer;
@@ -1014,7 +1046,7 @@ $('clearCommentSearch').onclick = () => { $('commentSearch').value = ''; resetCo
 $('clearCommentFilters').onclick = clearCommentFilters;
 $('commentTabs').onclick = e => { const tab = e.target.closest('[data-tab]'); if (tab) setCommentTab(tab.dataset.tab); };
 $('commentTabs').onkeydown = e => {
-    const tabs = ['visible', 'hidden', 'mine'], i = tabs.indexOf(commentTab), step = {ArrowRight: 1, ArrowLeft: -1}[e.key];
+    const tabs = ['visible', 'deleted', 'mine', 'blocked'], i = tabs.indexOf(commentTab), step = {ArrowRight: 1, ArrowLeft: -1}[e.key];
     if (step) { e.preventDefault(); setCommentTab(tabs[(i + step + tabs.length) % tabs.length], true); }
 };
 $('selectComments').onclick = () => { if (selecting || pickedComments.size) stopSelecting(); else { selecting = true; syncPicks(); } };
@@ -1022,14 +1054,16 @@ $('moreComments').onclick = () => { commentLimit += COMMENT_PAGE; renderComments
 if (typeof IntersectionObserver === 'function') new IntersectionObserver(entries => { if (entries.some(e => e.isIntersecting) && !$('moreComments').hidden) $('moreComments').click(); }, {rootMargin: '600px'}).observe($('moreComments'));
 $('pickAllComments').onclick = () => { const shown = filteredComments(), all = shown.every(c => pickedComments.has(Number(c.id))); shown.forEach(c => all ? pickedComments.delete(Number(c.id)) : pickedComments.add(Number(c.id))); syncPicks(); };
 $('clearPicked').onclick = stopSelecting;
-$('bulkHide').onclick = () => commentAction('hide', [...pickedComments]);
 $('bulkShow').onclick = () => commentAction('show', [...pickedComments]);
-$('bulkDelete').onclick = () => commentAction('delete', [...pickedComments]);
+$('bulkDelete').onclick = () => commentAction('hide', [...pickedComments]);
 $('commentPerson').onclick = e => {
     if (e.target.closest('[data-person-clear]')) { commentPerson = ''; resetCommentPaging(); return renderComments(); }
     const guest = e.target.closest('[data-guest]'); if (guest) return openGuest(guest.dataset.guest);
     const act = e.target.closest('[data-person-act]');
-    if (act) { const theirs = comments.filter(c => commenterKey(c) === commentPerson && (act.dataset.personAct === 'delete' || c.status !== 'hidden')); commentAction(act.dataset.personAct, theirs.map(c => c.id)); }
+    const theirs = act && comments.filter(c => commenterKey(c) === commentPerson);
+    if (act && act.dataset.personAct === 'block') return blockPerson(theirs[0].id);
+    if (act && act.dataset.personAct === 'unblock') return unblock(theirs.find(c => c.blockId).blockId);
+    if (act) { commentAction(act.dataset.personAct, theirs.filter(c => (c.status === 'hidden') === (act.dataset.personAct === 'show')).map(c => c.id)); }
 };
 $('commentList').onclick = e => {
     const box = e.target.closest('[data-pick]');
@@ -1045,7 +1079,8 @@ $('commentList').onclick = e => {
         lastPicked = id;
         return syncPicks();
     }
-    const act = e.target.closest('[data-act]'); if (act) return commentAction(act.dataset.act, [act.dataset.id]);
+    const act = e.target.closest('[data-act]'); if (act) return act.dataset.act === 'block' ? blockPerson(act.dataset.id) : commentAction(act.dataset.act, [act.dataset.id]);
+    const off = e.target.closest('[data-unblock]'); if (off) return unblock(off.dataset.unblock);
     const person = e.target.closest('[data-person]'); if (person) { commentPerson = person.dataset.person; resetCommentPaging(); renderComments(); $('commentPerson').scrollIntoView?.({block: 'nearest', behavior: 'smooth'}); return; }
     const project = e.target.closest('[data-comment-project]'); if (project) { $('commentProject').value = project.dataset.commentProject; resetCommentPaging(); window.AnalyticsSelect?.sync(); renderComments(); return; }
     const jump = e.target.closest('[data-tab-jump]'); if (jump) return setCommentTab(jump.dataset.tabJump);
@@ -1053,7 +1088,6 @@ $('commentList').onclick = e => {
     if (e.target.closest('#retryComments')) { commentsError = ''; comments = null; renderComments(); loadComments(); }
 };
 document.addEventListener?.('keydown', e => { if (e.key === 'Escape' && currentView === 'comments' && (selecting || pickedComments.size) && !document.querySelector('dialog[open]')) stopSelecting(); });
-window.addEventListener?.('pagehide', () => commitDelete(true));
 
 function setView(next,focus=false,push=true,restore=false) {
     if(!Object.hasOwn(viewMeta,next))return;
@@ -1080,7 +1114,7 @@ function lockRoom() {
     boardController?.abort();boardController=null;dismissDetail();
     if(history.state?.rfVisit)history.replaceState({},'',location.href);
     try {localStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem(TOKEN_KEY);} catch(_) {}
-    commitDelete(true);token='';overview=null;comments=null;sessions=[];totalVisits=0;lastUpdated=0;sessionsLoading=false;sessionsError='';totalLikes=null;
+    token='';overview=null;comments=null;sessions=[];totalVisits=0;lastUpdated=0;sessionsLoading=false;sessionsError='';totalLikes=null;
     $('gate').hidden=false;$('app').hidden=true;$('tokenInput').value='';$('gateError').textContent='';$('tokenInput').focus();
 }
 window.AnalyticsSelect?.enhance();

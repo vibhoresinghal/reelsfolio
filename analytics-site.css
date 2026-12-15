@@ -123,10 +123,10 @@ html.is-dark .chart-fill-stop { stop-color: #9a968c; }
     .freshness { font-size: 13px; }
     .freshness::before { background: var(--muted); }
     .dashboard-nav { grid-area: nav; display: flex; gap: 22px; margin: 34px 0 0; padding-bottom: 0; border-bottom: 1px solid var(--line); }
-    .dashboard-nav a { min-height: 0; padding: 0 0 12px; margin-bottom: -1px; border-radius: 0; background: none !important; color: var(--muted); font-size: 15px; font-weight: 400; border-bottom: 2px solid transparent; }
+    .dashboard-nav a { min-height: 0; padding: 0 0 12px; margin-bottom: -1px; border: 0; border-radius: 0; background: none !important; color: var(--muted); font-size: 15px; font-weight: 400; border-bottom: 2px solid transparent; }
     .dashboard-nav a svg { display: none; }
     .dashboard-nav a:hover { color: var(--ink); }
-    .dashboard-nav a[aria-current=page] { color: var(--ink); font-weight: 400; border-bottom-color: var(--ink); }
+    .dashboard-nav a[aria-current=page] { color: var(--ink); font-weight: 400; border-color: transparent; border-bottom-color: var(--ink); }
     .dashboard-content { grid-area: main; max-width: none; padding: 0 !important; margin: 0; }
     .page-heading { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
     .sidebar-bottom { grid-area: foot; display: flex; gap: 24px; margin-top: 56px; padding-top: 20px; border-top: 1px solid var(--line); }
