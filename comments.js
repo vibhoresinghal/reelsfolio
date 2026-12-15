@@ -550,8 +550,14 @@
             button.type = 'button';
             button.setAttribute('aria-label', 'Hide comments');
             button.setAttribute('aria-pressed', 'true');
+            // The bubble stops short of the slash: it is drawn through a mask with a wider line cut out along the slash,
+            // leaving a 1.5px gap each side. The slash is softer than the bubble. Both the slash and the cut fade when
+            // comments are hidden, so the bubble closes up whole.
             button.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
-                + '<path d="M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z"/>'
+                + '<mask id="vcCommentsCut" maskUnits="userSpaceOnUse" x="0" y="0" width="24" height="24">'
+                + '<rect width="24" height="24" fill="#fff" stroke="none"/>'
+                + '<path class="vc-comments-cut" d="M4 4l16 16" stroke="#000" style="stroke: #000; stroke-width: 4.8px"/></mask>'
+                + '<path mask="url(#vcCommentsCut)" d="M12 20.25c4.97 0 9-3.694 9-8.25s-4.03-8.25-9-8.25S3 7.444 3 12c0 2.104.859 4.023 2.273 5.48.432.447.74 1.04.586 1.641a4.483 4.483 0 0 1-.923 1.785A5.969 5.969 0 0 0 6 21c1.282 0 2.47-.402 3.445-1.087.81.22 1.668.337 2.555.337Z"/>'
                 + '<path class="vc-comments-slash" d="M4 4l16 16"/></svg>';
             // Hiding: the pills lift away one after another from the top, the composer sinks, then the column is put
             // away. Showing: the pills rise into place one after another, as when a reel comes on screen, and the

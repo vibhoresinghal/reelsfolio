@@ -179,8 +179,9 @@ body.desktop-immersive-mode .video-section.active .vc-dock:not(:focus-within) { 
    composer only switch at once while that runs, instead of waiting out their usual entrance delay. */
 .vc-comments-btn { display: none; }
 @media (min-width: 1025px) { .vc-comments-btn { display: flex; } }
-.vc-comments-btn .vc-comments-slash { transition: opacity 0.2s ease; }
-.vc-comments-btn.is-off .vc-comments-slash { opacity: 0; }
+.vc-comments-btn .vc-comments-slash { opacity: 0.55; transition: opacity 0.2s ease; }
+.vc-comments-btn .vc-comments-cut { transition: opacity 0.2s ease; }
+.vc-comments-btn.is-off .vc-comments-slash, .vc-comments-btn.is-off .vc-comments-cut { opacity: 0; }
 body.vc-comments-switching .content-info-right, body.vc-comments-switching .vc-dock { transition: none !important; }
 body.vc-comments-off .content-info-right, body.vc-comments-off .vc-dock {
     opacity: 0 !important; visibility: hidden; pointer-events: none; }
