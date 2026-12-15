@@ -66,7 +66,7 @@ Keep these when changing the page:
   in the page's dither, picked by name or by the visitor's analytics id.
 - The intro has comments too, under the video id `landing`.
 - On desktop comments start closed: the comments button under the like button shows how many the reel has and
-  brings them in, on every reel until pressed again. Landscape reels have no comments column, so no button.
+  brings them in, on every reel until pressed again: each reel's comments are already in place and travel with it. Landscape reels have no comments column, so no button.
 - The worker (`cloudflare-worker.js`) keeps them in D1, table `comments`. `GET /comments/all` serves every reel's
   visible comments in one request; `POST /comments` posts one, live at once. The worker caps length, refuses
   links and repeats, allows three a minute and twenty a day per address (kept only as a salted hash; set the

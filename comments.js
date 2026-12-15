@@ -399,7 +399,9 @@
         const firstBottom = pos.findIndex(p => p.atBottom);
 
         pills.forEach((pill, i) => {
-            const reset = () => { pill.style.scale = ''; pill.style.translate = ''; pill.style.opacity = '';
+            // A pill leaving a pile is already there to be read: any entrance it still carries (held back by the pile's
+            // `animation: none`) is dropped, or it would play now, wait and all, and leave a gap while scrolling.
+            const reset = () => { if (pill.style.animation) pill.classList.remove('vc-enter', 'vc-new'); pill.style.scale = ''; pill.style.translate = ''; pill.style.opacity = '';
                 pill.style.animation = ''; pill.style.pointerEvents = ''; pill.style.clipPath = '';
                 pill.style.zIndex = ''; pill.style.removeProperty('--vc-content'); };
             if (!scrolls) return reset();
@@ -443,45 +445,24 @@
             .sort((a, b) => (Boolean(b.author) - Boolean(a.author)) || a.time - b.time);
     };
 
-    // Pills enter one after another, rising into place: the whole column each time its reel comes on screen, and
-    // any comment that arrives while the reel is already showing. Without this a comment fetched after the column
-    // had faded in simply appeared. Pills in a pile (edgeEffect sets their animation to none) stay as they are.
+    // Comments that arrive while their reel is showing enter one after another, rising into place, instead of simply
+    // appearing. Pills in a pile (edgeEffect sets their animation to none) stay as they are.
     const ENTER_STEP = 0.07, ENTER_MAX = 8;
     function enter(pills, start) {
         if (calm.matches) return;
+        pills.forEach(pill => pill.classList.remove('vc-enter'));
+        pills = pills.filter(pill => pill.style.animation !== 'none');   // not the ones in a pile
         pills.forEach((pill, i) => {
-            pill.classList.remove('vc-enter');
             pill.style.setProperty('--vc-delay', `${(start + Math.min(i, ENTER_MAX) * ENTER_STEP).toFixed(2)}s`);
         });
         void pills[0]?.offsetWidth;   // restart the animation when the class goes back on
         pills.forEach(pill => pill.classList.add('vc-enter'));
     }
-    // The column itself fades in 0.4s after its reel becomes active; the pills follow just behind that.
-    // Until the comments have come in, a column that comes on screen holds all its pills back (the notes too), so
-    // notes and comments then enter as one list instead of the comments trailing in after the notes.
-    const WAIT_MAX = 2500;
-    function enterColumn(column) {
-        if (closed()) {
-            // Nothing to bring in, but have the reel's count ready for its button. The intro leaves the connection to
-            // its video and waits for the request made after the page has loaded.
-            if (!column.closest('.landing-section')) startLoad();
-            return;
-        }
-        if (fetched || calm.matches) return enter([...column.querySelectorAll('.comment-pill')], 0.35);
-        column.classList.add('vc-waiting');
-        const started = performance.now();
-        startLoad();
-        const go = () => {
-            if (!column.classList.contains('vc-waiting')) return;
-            const pills = [...column.querySelectorAll('.comment-pill')];
-            pills.forEach(pill => pill.classList.remove('vc-enter'));
-            column.classList.remove('vc-waiting');
-            // Still within the column's own fade-in: keep its pace; later, start at once.
-            enter(pills, Math.max(0, 0.35 - (performance.now() - started) / 1000));
-        };
-        loading.then(() => requestAnimationFrame(go));
-        setTimeout(go, WAIT_MAX);
-    }
+    // Comments once opened stay open from reel to reel: every reel's column and composer are already in place
+    // (comments.css) and travel with it, so nothing fades or plays on arrival. A reel that comes on screen before the
+    // comments have been fetched asks for them, for its count as well. The intro leaves the connection to its video and
+    // waits for the request made after the page has loaded.
+    const arrive = column => { if (!column.closest('.landing-section')) startLoad(); };
 
     function fill(id) {
         const thread = threads.get(id);
@@ -494,8 +475,7 @@
             thread.list.appendChild(pill);
             added.push(pill);
         });
-        const column = thread.list.closest('.content-info-right');
-        if (added.length && !column?.classList.contains('vc-waiting') && thread.list.closest(REEL)?.classList.contains('active')) enter(added, 0);
+        if (added.length && thread.list.closest(REEL)?.classList.contains('active')) enter(added, 0);
         thread.sync();
         setTimeout(thread.sync, 400);
     }
@@ -616,10 +596,12 @@
         const sync = () => { cancelAnimationFrame(frame); frame = requestAnimationFrame(() => edgeEffect(column)); };
         threads.set(id, { list, sync, shown: new Set() });
         column.addEventListener('scroll', sync, { passive: true });
+        // An entrance plays once; left on, its class could start it again.
+        column.addEventListener('animationend', event => { if (event.animationName === 'vc-arrive') event.target.classList.remove('vc-enter', 'vc-new'); });
         let wasActive = section.classList.contains('active');
         new MutationObserver(() => {
             const active = section.classList.contains('active');
-            if (active && !wasActive) { enterColumn(column); refreshCount(); }
+            if (active && !wasActive) { arrive(column); refreshCount(); }
             wasActive = active;
         }).observe(section, { attributes: true, attributeFilter: ['class'] });
         window.addEventListener('resize', sync);
@@ -648,7 +630,7 @@
         dock.appendChild(composer);
         column.append(list);
         section.appendChild(dock);
-        if (wasActive) enterColumn(column);
+        if (wasActive) arrive(column);
         fill(id);
         setTimeout(sync, 700);
     }
@@ -715,7 +697,7 @@
         })
         .catch(() => ({}))
         .then(all => { fetched = all && typeof all === 'object' ? all : {}; threads.forEach((_, id) => fill(id)); renderSheet(); refreshCount(); });
-    // A visitor who reaches a reel sooner asks for them then (enterColumn), so they are ready with its notes.
+    // A visitor who reaches a reel sooner asks for them then (arrive), so they are ready with its notes.
     if (document.readyState === 'complete') setTimeout(startLoad, 1500);
     else window.addEventListener('load', () => setTimeout(startLoad, 1500), { once: true });
 

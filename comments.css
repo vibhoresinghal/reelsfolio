@@ -88,9 +88,7 @@
 .vc-meta-soft { color: rgba(244, 239, 230, 0.3); }
 .comment-pill.vc-new { animation: vc-arrive 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both, subtleFloat 6s ease-in-out 0.5s infinite; }
 @keyframes vc-arrive { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
-/* Entering with its reel, or arriving while the reel shows: each pill a step after the one above, then it floats. */
-/* Waiting for the comments: nothing in the column shows yet, so notes and comments arrive together. */
-.content-info-right.vc-waiting .comment-pill { opacity: 0 !important; animation: none; }
+/* Arriving while the reel shows: each pill a step after the one above, then it floats. */
 .comment-pill.vc-enter { animation: vc-arrive 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) var(--vc-delay, 0s) both,
     subtleFloat 6s ease-in-out calc(var(--vc-delay, 0s) + 0.55s) infinite; }
 
@@ -236,6 +234,15 @@ body.desktop-immersive-mode :is(.video-section, .landing-section).active .vc-doc
 .vc-comments-btn .vc-comments-slash { opacity: 0.55; transition: opacity 0.2s ease; }
 .vc-comments-btn .vc-comments-cut { transition: opacity 0.2s ease; }
 .vc-comments-btn.is-off .vc-comments-slash, .vc-comments-btn.is-off .vc-comments-cut { opacity: 0; }
+/* Open, the comments are in place on every reel, not only the one showing, and scroll with it: moving on does not
+   close and reopen them. (Without this each reel's column fades in after it arrives, as its text does.) */
+@media (min-width: 1025px) {
+    body:not(.vc-comments-off) :is(.video-section:not(.landscape-mode), .landing-section) .content-info-right.vc-scroll {
+        opacity: 1; transform: translateY(-50%); transition: opacity 0.4s ease; }
+    body:not(.vc-comments-off) :is(.video-section:not(.landscape-mode), .landing-section) .content-info-right.vc-scroll.vc-tall { transform: none; }
+    body:not(.vc-comments-off) :is(.video-section:not(.landscape-mode), .landing-section) .vc-dock {
+        opacity: 1; transform: translateY(-100%); transition: opacity 0.4s ease; }
+}
 body.vc-comments-switching .content-info-right, body.vc-comments-switching .vc-dock { transition: none !important; }
 body.vc-comments-off .content-info-right, body.vc-comments-off .vc-dock {
     opacity: 0 !important; visibility: hidden; pointer-events: none; }
