@@ -138,12 +138,23 @@
         try { localStorage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, matchIntro, sections: overrides })); storageAvailable = true; }
         catch (_) { storageAvailable = false; }
     }
+    // Each reel holds its own colour, and what is inside it draws from that. The page's colour fades from one reel to the
+    // next, and a property every element inherits is worked out again for all of them on each frame of a fade; set here,
+    // it stops at the reels, so only the background, the buttons and the capsule take part.
+    function paintSections() {
+        for (const record of records) {
+            const section = document.querySelector(`:is(.landing-section, .video-section)[data-video-id=${JSON.stringify(record.id)}]`);
+            const { backgroundColor } = sectionPalette(record);
+            if (section && section.style.getPropertyValue('--active-bg-color') !== backgroundColor) section.style.setProperty('--active-bg-color', backgroundColor);
+        }
+    }
     function apply(animate = false) {
         const value = current();
         if (!value || !layer) return;
         const nextSignature = JSON.stringify([activeId, value, matchIntro, shared().enabled, shared().grid]);
         if (nextSignature === signature) return;
         signature = nextSignature;
+        paintSections();
         if (root.style.getPropertyValue('--active-bg-color') !== value.backgroundColor) root.style.setProperty('--active-bg-color', value.backgroundColor);
         layer.style.backgroundColor = 'var(--active-bg-color)';
         layer.style.setProperty('--mat-line-color', value.matColor);

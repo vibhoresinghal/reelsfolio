@@ -34,6 +34,26 @@ test('scroll palettes blend directly and retarget from the visible color without
     assert.ok(Math.abs(finished[11] - Math.sin(angle)) < 1e-12);
 });
 
+test('each reel holds its own colour, and moving between reels leaves the reels alone', () => {
+    const fs = require('node:fs'), vm = require('node:vm');
+    const holder = () => { const set = new Map(); let writes = 0; return { get writes() { return writes; }, style: { getPropertyValue: key => set.get(key) || '', setProperty: (key, value) => { writes++; set.set(key, value); } } }; };
+    const page = holder(), reels = { landing: holder(), purple: holder(), blue: holder() };
+    const document = { documentElement: page, getElementById: () => holder(), querySelector: query => reels[/data-video-id="([^"]+)"/.exec(query)?.[1]] || null };
+    const window = { document, dispatchEvent() {} };
+    vm.runInNewContext(fs.readFileSync(require.resolve('../section-colors.js'), 'utf8'), {
+        window, document, localStorage: { getItem: () => null }, matchMedia: () => ({ matches: false }), performance: { now: () => 0 }, CustomEvent: class {}
+    });
+    const api = window.ReelFolioColors, colour = thing => thing.style.getPropertyValue('--active-bg-color');
+    api.register([{ id: 'landing', color: '#091a12' }, { id: 'purple', color: '#1c121e' }, { id: 'blue', color: '#05191e' }]);
+    assert.equal(new Set(Object.values(reels).map(colour)).size, 3);
+    const before = Object.values(reels).map(reel => reel.writes);
+    for (const id of ['purple', 'blue', 'landing']) {
+        api.activate(id);
+        assert.equal(colour(reels[id]), colour(page), 'a reel matches the page once it is the one showing');
+    }
+    assert.deepEqual(Object.values(reels).map(reel => reel.writes), before);
+});
+
 test('all existing section backgrounds round-trip exactly and inherit the approved shared light', () => {
     const colors = [videos.landingSection.bgColor, ...videos.tabs.flatMap(tab => tab.videos.map(video => video.bgColor)), '#000000', '#ffffff', '#ff0000', '#00ff00', '#0000ff', '#808080'];
     for (const color of colors) {
