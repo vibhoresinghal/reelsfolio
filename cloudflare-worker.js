@@ -328,22 +328,21 @@ async function handleCommentList(url, env, headers) {
     return json({ comments, next: rows.length > limit && last ? `${last.time}:${last.id}` : null }, 200, headers);
 }
 
-// Hide, show or delete many comments at once: { ids: [...], action: 'hide' | 'show' | 'delete' }.
-// Deleting is permanent. D1 takes at most 100 bound values a statement, so ids go in chunks.
+// Hide or show many comments at once: { ids: [...], action: 'hide' | 'show' }. The dashboard calls hiding "delete";
+// nothing is ever erased, so a deleted comment can always be restored. D1 takes at most 100 bound values a statement,
+// so ids go in chunks.
 async function handleCommentBulk(request, env, headers) {
     let body;
     try { body = await readJson(request); } catch (_) { body = null; }
     const action = body && body.action;
     const ids = [...new Set(Array.isArray(body && body.ids) ? body.ids.map(Number).filter(id => Number.isInteger(id) && id > 0) : [])];
-    if (!['hide', 'show', 'delete'].includes(action)) return json({ error: 'action must be hide, show or delete' }, 400, headers);
+    if (action !== 'hide' && action !== 'show') return json({ error: 'action must be hide or show' }, 400, headers);
     if (!ids.length || ids.length > 5000) return json({ error: 'send between 1 and 5000 ids' }, 400, headers);
     await ensureCommentsTable(env);
     const statements = [];
     for (let i = 0; i < ids.length; i += 90) {
         const chunk = ids.slice(i, i + 90), marks = chunk.map(() => '?').join(',');
-        statements.push(action === 'delete'
-            ? env.ANALYTICS.prepare(`DELETE FROM comments WHERE id IN (${marks})`).bind(...chunk)
-            : env.ANALYTICS.prepare(`UPDATE comments SET status = ? WHERE id IN (${marks})`).bind(action === 'hide' ? 'hidden' : 'visible', ...chunk));
+        statements.push(env.ANALYTICS.prepare(`UPDATE comments SET status = ? WHERE id IN (${marks})`).bind(action === 'hide' ? 'hidden' : 'visible', ...chunk));
     }
     const results = await env.ANALYTICS.batch(statements);
     const changed = results.reduce((sum, r) => sum + Number((r.meta && r.meta.changes) || 0), 0);

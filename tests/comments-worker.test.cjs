@@ -116,20 +116,21 @@ test('the dashboard lists every comment and can hide and restore one, behind the
     assert.equal((await w.call('POST', '/analytics/comments/999', {status: 'hidden'}, auth)).status, 404);
 });
 
-test('the dashboard can hide, show and delete many comments at once, behind the token', async () => {
+test('the dashboard can hide and show many comments at once, behind the token, and never erase one', async () => {
     const w = worker(), auth = {Authorization: 'Bearer secret'};
     const ids = [];
     for (const [i, text] of ['one', 'two', 'three', 'four'].entries()) ids.push((await post(w, {text}, '10.0.0.' + i)).body.comment.id);
-    assert.equal((await w.call('POST', '/analytics/comments/bulk', {ids, action: 'delete'})).status, 401);
+    assert.equal((await w.call('POST', '/analytics/comments/bulk', {ids, action: 'hide'})).status, 401);
     assert.equal((await w.call('POST', '/analytics/comments/bulk', {ids, action: 'burn'}, auth)).status, 400);
     assert.equal((await w.call('POST', '/analytics/comments/bulk', {ids: [], action: 'hide'}, auth)).status, 400);
     assert.equal((await w.call('POST', '/analytics/comments/bulk', {ids: ids.slice(0, 2), action: 'hide'}, auth)).body.changed, 2);
     assert.deepEqual((await w.call('GET', '/comments/all')).body.t1v1.map(c => c.text).sort(), ['four', 'three']);
     await w.call('POST', '/analytics/comments/bulk', {ids: [ids[0]], action: 'show'}, auth);
-    const gone = await w.call('POST', '/analytics/comments/bulk', {ids: [ids[0], ids[2], 9999], action: 'delete'}, auth);
+    const gone = await w.call('POST', '/analytics/comments/bulk', {ids: [ids[0], ids[2], 9999], action: 'hide'}, auth);
     assert.equal(gone.body.changed, 2, 'a missing id is skipped');
-    assert.deepEqual((await w.call('GET', '/analytics/comments', undefined, auth)).body.comments.map(c => c.text).sort(), ['four', 'two']);
-    assert.deepEqual((await w.call('GET', '/comments/all')).body.t1v1.map(c => c.text), ['four'], 'deleted ones leave the site at once');
+    assert.deepEqual((await w.call('GET', '/comments/all')).body.t1v1.map(c => c.text), ['four'], 'hidden ones leave the site at once');
+    assert.equal((await w.call('POST', '/analytics/comments/bulk', {ids, action: 'delete'}, auth)).status, 400, 'there is no erasing');
+    assert.equal((await w.call('GET', '/analytics/comments', undefined, auth)).body.comments.length, 4, 'every comment is still kept');
 });
 
 test('blocking someone hides what they posted and quietly hides what they post next, from either their browser or their address', async () => {
