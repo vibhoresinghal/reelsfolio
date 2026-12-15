@@ -169,7 +169,7 @@ const canonicalClip = id => id === 'landing-video' ? 'landing' : id;
 const projectCategory = id => id === 'landing' ? 'Introduction' : id.startsWith('t1') ? 'Zeta' : id.startsWith('t2') ? 'Personal projects' : id.startsWith('t3') ? 'Life' : id.startsWith('t4') ? 'Films' : 'Portfolio';
 // A visitor who signed a comment goes by that name (their latest, from any of their visits); others by number.
 const commenterName = group => (group.visits || [group.latest]).map(s => s.guest_name).find(Boolean);
-const guestName = group => commenterName(group) || (group.latest.guest_number ? 'Visitor ' + group.latest.guest_number : 'Visitor');
+const guestName = group => commenterName(group) || (group.latest.guest_number ? 'Guest ' + group.latest.guest_number : 'Guest');
 const returningGuest = group => group.visits.some(s => Number(s.visit_number) > 1 && !s.is_tab);
 
 function watchLabel(value) {
@@ -795,7 +795,7 @@ function renderComments() {
     list.innerHTML = comments.map(c => `<article class="comment-row${c.status === 'hidden' ? ' is-hidden' : ''}">
         ${projectMark(c.videoId)}
         <div class="comment-main"><p class="comment-text">${esc(c.text)}</p>
-            <p class="comment-meta">${esc(c.name || 'Visitor')} · ${esc(clipName(c.videoId))} · ${esc(stamp(c.time))}${c.status === 'hidden' ? ' · <strong>Hidden</strong>' : ''}</p></div>
+            <p class="comment-meta">${esc(c.name || (c.guest ? 'Guest ' + c.guest : 'Guest'))} · ${esc(clipName(c.videoId))} · ${esc(stamp(c.time))}${c.status === 'hidden' ? ' · <strong>Hidden</strong>' : ''}</p></div>
         <button class="soft-button" data-comment="${Number(c.id)}" data-status="${c.status === 'hidden' ? 'visible' : 'hidden'}">${c.status === 'hidden' ? 'Show' : 'Hide'}</button>
     </article>`).join('');
 }

@@ -37,7 +37,7 @@ test('visitor browser artwork follows the matching visit instead of another visi
     assert.doesNotMatch(app.element('visits').innerHTML,/browsers\/chrome\.png/);
     assert.match(app.element('visits').innerHTML,/platform-ios/);
     assert.doesNotMatch(app.element('visits').innerHTML,/platform-windows/);
-    assert.match(app.element('visits').innerHTML,/Visitor 20/,'visitor identity stays readable outside the icon');
+    assert.match(app.element('visits').innerHTML,/Guest 20/,'visitor identity stays readable outside the icon');
 });
 
 function dashboard(href = 'http://localhost/analytics.html') {

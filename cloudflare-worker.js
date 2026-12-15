@@ -198,6 +198,16 @@ async function sha256(text) {
     return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
+// A visitor who leaves no name goes by "Guest" and a number from 100 to 999, worked out from their avatar seed (the
+// start of a SHA-256 of their analytics visitor id), so it is the same on every reel and in the dashboard, and says
+// nothing about how many people have visited. comments.js works it out the same way.
+const guestNumber = seed => {
+    const text = String(seed || '');
+    const n = /^[0-9a-f]{8}/i.test(text) ? parseInt(text.slice(0, 8), 16)
+        : [...text].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
+    return 100 + n % 900;
+};
+
 function publicComment(row) {
     return { id: row.id, videoId: row.video_id, text: row.text, name: row.name || '', time: row.created_at,
         seed: row.avatar_seed || String(row.id), ...(row.author ? { author: true } : {}) };
@@ -269,10 +279,11 @@ async function handleCommentPost(request, env, headers) {
 async function handleCommentList(env, headers) {
     await ensureCommentsTable(env);
     const result = await env.ANALYTICS.prepare(`
-        SELECT id, video_id AS videoId, text, name, visitor_id AS visitorId, created_at AS time, status
+        SELECT id, video_id AS videoId, text, name, visitor_id AS visitorId, avatar_seed, created_at AS time, status
         FROM comments ORDER BY created_at DESC, id DESC LIMIT 500
     `).all();
-    return json({ comments: result.results || [] }, 200, headers);
+    const comments = (result.results || []).map(({ avatar_seed: seed, ...row }) => ({ ...row, guest: guestNumber(seed || String(row.id)) }));
+    return json({ comments }, 200, headers);
 }
 
 async function handleCommentStatus(id, request, env, headers) {
@@ -1154,7 +1165,7 @@ async function attachPaths(db, sessions) {
 }
 
 // The name a visitor last signed a visible comment with, by analytics visitor id. Comments carry the same id the
-// visits do, so the dashboard can call a commenter by the name they gave instead of "Visitor 12".
+// visits do, so the dashboard can call a commenter by the name they gave instead of "Guest 115".
 async function commentNames(db, vids) {
     const names = new Map();
     const ids = vids.filter(Boolean);
@@ -1187,19 +1198,9 @@ function rangesOverlap(a, b) {
 async function decorateGuests(db, sessions, excludeLocal = false) {
     if (!sessions.length) return sessions;
 
-    const firsts = await db.prepare(`
-        SELECT COALESCE(NULLIF(visitor_id, ''), id) AS vid, MIN(started_at) AS first_seen
-        FROM sessions
-        GROUP BY COALESCE(NULLIF(visitor_id, ''), id)
-        ORDER BY first_seen ASC, vid ASC
-    `).all();
-
-    const guestByVid = new Map();
-    (firsts.results || []).forEach((row, index) => {
-        guestByVid.set(row.vid, index + 1);
-    });
-
     const vids = [...new Set(sessions.map(visitorKeyOf))];
+    // The same guest number their comments carry (guestNumber), not an order of arrival.
+    const guestByVid = new Map(await Promise.all(vids.map(async vid => [vid, guestNumber((await sha256(vid)).slice(0, 12))])));
     const placeholders = vids.map(() => '?').join(',');
     const family = await db.prepare(`
         SELECT id, started_at, ended_at, COALESCE(NULLIF(visitor_id, ''), id) AS vid

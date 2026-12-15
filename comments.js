@@ -143,19 +143,30 @@
         if (comment.author) { icon.classList.add('vc-author-mark'); icon.textContent = 'VS'; icon.insertAdjacentHTML('beforeend', authorTick()); }
         else icon.innerHTML = avatar(seedFor(comment));
     }
+    // An unnamed visitor is "Guest" and a number from their avatar seed, worked out as the worker does (guestNumber
+    // in cloudflare-worker.js), so the dashboard knows them by the same number.
+    const guestNumber = seed => {
+        const text = String(seed || '');
+        const n = /^[0-9a-f]{8}/i.test(text) ? parseInt(text.slice(0, 8), 16)
+            : [...text].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
+        return 100 + n % 900;
+    };
     function metaFor(comment) {
         const meta = document.createElement('span');
         meta.className = 'vc-visitor-meta';
         if (comment.author) {
             const label = document.createElement('span');
-            label.className = 'vc-author-label';
+            label.className = 'vc-meta-soft';
             label.textContent = ' · Author';
             meta.append(comment.name || 'Vibhore', label);
             return meta;
         }
-        meta.dataset.name = comment.name || 'Visitor';
+        meta.dataset.name = comment.name || `Guest ${guestNumber(comment.seed || String(comment.id))}`;
         meta.dataset.time = comment.time;
-        meta.textContent = `${meta.dataset.name} · ${ago(comment.time)}`;
+        const when = document.createElement('span');
+        when.className = 'vc-meta-soft vc-meta-time';
+        when.textContent = ` · ${ago(comment.time)}`;
+        meta.append(meta.dataset.name, when);
         return meta;
     }
 
@@ -603,7 +614,8 @@
     // Keep the "time ago" labels fresh.
     setInterval(() => {
         document.querySelectorAll('.vc-visitor-meta[data-time]').forEach(meta => {
-            meta.textContent = `${meta.dataset.name} · ${ago(Number(meta.dataset.time))}`;
+            const when = meta.querySelector('.vc-meta-time');
+            if (when) when.textContent = ` · ${ago(Number(meta.dataset.time))}`;
         });
     }, 30000);
 })();

@@ -49,8 +49,8 @@
 .vc-author-mark .vc-author-tick { position: absolute; right: calc(-1 * var(--tick-out)); bottom: calc(-1 * var(--tick-out));
     width: var(--tick); height: var(--tick); }
 .vc-author .vc-visitor-meta { color: rgba(244, 239, 230, 0.6); }
-/* "Author" steps back from the name. */
-.vc-author-label { color: rgba(244, 239, 230, 0.3); }
+/* "Author" and the time step back from the name. */
+.vc-meta-soft { color: rgba(244, 239, 230, 0.3); }
 .comment-pill.vc-new { animation: vc-arrive 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both, subtleFloat 6s ease-in-out 0.5s infinite; }
 @keyframes vc-arrive { from { opacity: 0; transform: translateY(10px) scale(0.96); } }
 /* Entering with its reel, or arriving while the reel shows: each pill a step after the one above, then it floats. */
