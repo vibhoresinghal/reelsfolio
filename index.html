@@ -2260,6 +2260,13 @@
             pointer-events: none;
         }
 
+        /* The intro's button starts out visible, for the first press. After that it shows only when paused, so it
+           does not slide in with the intro for someone who started on a reel. */
+        body:not(.experience-awaiting-start) .landing-video-frame .play-overlay-btn:not(.paused) {
+            opacity: 0;
+            pointer-events: none;
+        }
+
         .landing-video-frame .play-overlay-btn:hover {
             background: rgba(255, 255, 255, 0.42);
             transform: translate(-50%, -50%) scale(1.05);
@@ -4707,7 +4714,7 @@
                             document.querySelectorAll('.tab-btn').forEach(btn => btn.classList.remove('active'));
                             updateMobileNav('home');
                             if (!suppressObserverPlayback && !isWarping && hasStartedExperience) debouncedPlayVideo('landing-video');
-                            if (getFullscreenElement() && !suppressObserverPlayback) fullscreenVideoId = 'landing-video';
+                            if (inFullscreenView() && !suppressObserverPlayback) fullscreenVideoId = 'landing-video';
                             if (!isWarping) updateLikeButtonForCurrentVideo('landing', false, true);
                         } else if (isVideo) {
                             if (controlBar) controlBar.classList.toggle('hidden', !hasStartedExperience);
@@ -4723,7 +4730,7 @@
 
                             const videoId = entry.target.getAttribute('data-video-id');
                             if (!suppressObserverPlayback && !isWarping && hasStartedExperience) debouncedPlayVideo(videoId);
-                            if (getFullscreenElement() && !suppressObserverPlayback && videoId) fullscreenVideoId = videoId;
+                            if (inFullscreenView() && !suppressObserverPlayback && videoId) fullscreenVideoId = videoId;
                             if (!isWarping) updateLikeButtonForCurrentVideo(videoId, false, true);
                         }
                     } else {
@@ -5174,6 +5181,9 @@
             if (!video) return;
 
             video.pause();
+            // A reel left behind plays by itself on return, so its play button goes now rather than sliding back in.
+            userPaused[videoId] = false;
+            if (hasStartedExperience) syncPlayOverlay(videoId, true);
             cancelWatchTimer(videoId);
             syncMutePulse();
         }
@@ -5329,7 +5339,8 @@
                 requestAnimationFrame(() => {
                     container.style.scrollBehavior = previousBehavior;
                     container.style.scrollSnapType = previousSnapType;
-                    startPlaybackForFullscreen(videoId);
+                    // Paused in fullscreen stays paused on the way out.
+                    if (!userPaused[videoId]) startPlaybackForFullscreen(videoId);
                     updateNavArrows();
                 });
             });
@@ -5357,6 +5368,8 @@
                 syncPlayOverlay(video.id, !video.paused);
                 if (video.readyState >= 3 && !video.seeking) hideBuffering(video);
             }).catch(error => {
+                // Interrupted by a pause or another play, or playing after all: not a reason to show the play button.
+                if (error.name === 'AbortError' || !video.paused) return;
                 console.log('Fullscreen playback blocked:', error);
                 syncPlayOverlay(video.id, false);
                 hideBuffering(video);
@@ -5386,68 +5399,100 @@
             return document.exitFullscreen || document.webkitExitFullscreen;
         }
 
+        // The fullscreen view is the page's own layout (desktop-fullscreen-mode); the browser's fullscreen is asked for
+        // on top of it. Some browsers refuse, or never answer (previews, browsers inside other apps), and the view then
+        // just fills the window. So whether we are in it is read from the page, never from the browser.
+        const inFullscreenView = () => document.body.classList.contains('desktop-fullscreen-mode');
+        let fullscreenWanted = false;
+
         async function toggleDesktopFullscreen() {
-            const activeVideo = getActiveVideoForFullscreen();
-            if (!activeVideo) return;
-
             clearTimeout(playVideoDebounceTimer);
-            try {
-                if (getFullscreenElement()) {
-                    suppressObserverPlayback = true;
-                    const exitFullscreen = getPageFullscreenExit();
-                    if (exitFullscreen) await exitFullscreen.call(document);
-                } else {
-                    suppressObserverPlayback = true;
-                    fullscreenVideoId = activeVideo.id;
-                    startPlaybackForFullscreen(fullscreenVideoId);
 
-                    const requestFullscreen = getPageFullscreenRequest();
-                    if (requestFullscreen) {
-                        document.body.classList.add('desktop-fullscreen-mode');
-                        await requestFullscreen.call(document.documentElement);
-                    } else if (typeof activeVideo.webkitEnterFullscreen === 'function') {
-                        // Older iPhones support native video fullscreen but not page fullscreen.
-                        activeVideo.webkitEnterFullscreen();
-                        suppressObserverPlayback = false;
-                    } else {
-                        fullscreenVideoId = null;
-                        suppressObserverPlayback = false;
+            if (inFullscreenView()) {
+                fullscreenWanted = false;
+                const exitFullscreen = getPageFullscreenExit();
+                if (getFullscreenElement() && exitFullscreen) {
+                    suppressObserverPlayback = true;
+                    try {
+                        await exitFullscreen.call(document);   // fullscreenchange then leaves the view
+                        return;
+                    } catch (error) {
+                        console.warn('Fullscreen could not be left:', error);
                     }
                 }
+                setFullscreenView(false);
+                return;
+            }
+
+            const activeVideo = getActiveVideoForFullscreen();
+            if (!activeVideo) return;
+            const requestFullscreen = getPageFullscreenRequest();
+            if (!requestFullscreen && typeof activeVideo.webkitEnterFullscreen !== 'function') return;
+
+            fullscreenVideoId = activeVideo.id;
+            startPlaybackForFullscreen(fullscreenVideoId);
+            if (!requestFullscreen) {
+                // Older iPhones support native video fullscreen but not page fullscreen.
+                try { activeVideo.webkitEnterFullscreen(); } catch (error) { console.warn('Fullscreen could not be entered:', error); }
+                return;
+            }
+
+            fullscreenWanted = true;
+            suppressObserverPlayback = true;
+            document.body.classList.add('desktop-fullscreen-mode');
+            labelFullscreenButton(true);
+            cancelDesktopImmersiveMode();
+            releaseObserverPlaybackSoon();
+            try {
+                await requestFullscreen.call(document.documentElement);
             } catch (error) {
-                document.body.classList.remove('desktop-fullscreen-mode');
-                fullscreenVideoId = null;
-                suppressObserverPlayback = false;
-                console.warn('Fullscreen mode could not be changed:', error);
+                console.warn('The browser refused fullscreen, filling the window instead:', error);
             }
         }
 
-        function syncDesktopFullscreenMode() {
-            const isFullscreen = getFullscreenElement() === document.documentElement;
+        function labelFullscreenButton(isFullscreen) {
+            const button = document.getElementById('fullscreenBtn');
+            if (!button) return;
+            button.setAttribute('aria-label', isFullscreen
+                ? 'Exit fullscreen video mode'
+                : 'Enter fullscreen video mode');
+            button.title = isFullscreen ? 'Exit fullscreen' : 'Fullscreen video';
+        }
+
+        function setFullscreenView(isFullscreen) {
             document.body.classList.toggle('desktop-fullscreen-mode', isFullscreen);
             suppressObserverPlayback = true;
-
-            const button = document.getElementById('fullscreenBtn');
-            if (button) {
-                button.setAttribute('aria-label', isFullscreen
-                    ? 'Exit fullscreen video mode'
-                    : 'Enter fullscreen video mode');
-                button.title = isFullscreen ? 'Exit fullscreen' : 'Fullscreen video';
-            }
+            labelFullscreenButton(isFullscreen);
 
             const videoId = fullscreenVideoId;
             if (isFullscreen) {
                 startPlaybackForFullscreen(videoId);
-                alignSectionForVideo(videoId);
-                releaseObserverPlaybackSoon();
             } else {
-                alignSectionForVideo(videoId);
-                const video = document.getElementById(videoId);
-                if (video) syncPlayOverlay(video.id, !video.paused);
                 fullscreenVideoId = null;
-                releaseObserverPlaybackSoon();
+                scheduleDesktopImmersiveMode();
             }
+            alignSectionForVideo(videoId);
+            releaseObserverPlaybackSoon();
         }
+
+        function syncDesktopFullscreenMode() {
+            const isFullscreen = getFullscreenElement() === document.documentElement;
+            if (isFullscreen && !fullscreenWanted) {
+                // The browser answered after the visitor had already left the view.
+                getPageFullscreenExit()?.call(document);
+                return;
+            }
+            if (!isFullscreen) fullscreenWanted = false;
+            setFullscreenView(isFullscreen);
+        }
+
+        // Escape leaves the view when it only fills the window; in the browser's fullscreen, the browser handles it.
+        document.addEventListener('keydown', event => {
+            if (event.key === 'Escape' && inFullscreenView() && !getFullscreenElement()) {
+                event.preventDefault();
+                toggleDesktopFullscreen();
+            }
+        });
 
         document.addEventListener('fullscreenchange', syncDesktopFullscreenMode);
         document.addEventListener('webkitfullscreenchange', syncDesktopFullscreenMode);
@@ -5470,11 +5515,11 @@
 
         function scheduleFullscreenCursorHide() {
             showFullscreenCursor();
-            if (getFullscreenElement() !== document.documentElement || document.hidden) return;
+            if (!inFullscreenView() || document.hidden) return;
 
             fullscreenCursorTimer = setTimeout(() => {
                 fullscreenCursorTimer = null;
-                if (getFullscreenElement() === document.documentElement && !document.hidden) {
+                if (inFullscreenView() && !document.hidden) {
                     document.body.classList.add('fullscreen-cursor-hidden');
                 }
             }, FULLSCREEN_CURSOR_IDLE_DELAY);
@@ -5496,7 +5541,7 @@
         let lastImmersivePointerY = null;
 
         function canEnterDesktopImmersiveMode() {
-            if (window.innerWidth <= 600 || document.hidden || getFullscreenElement()) return false;
+            if (window.innerWidth <= 600 || document.hidden || inFullscreenView()) return false;
             if (isWarping || isScrolling) return false;
 
             const video = getActiveVideoForFullscreen();
