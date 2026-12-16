@@ -190,6 +190,9 @@
         .video-container {
             height: 100vh;
             overflow-y: scroll;
+            /* Up and down only. The comments column, hidden or not, can reach a little past the window's right
+               edge; without this a sideways trackpad swipe would shift the reels by that much. */
+            overflow-x: hidden;
             scroll-snap-type: y mandatory;
             scroll-behavior: smooth;
             scrollbar-width: none;
@@ -449,8 +452,8 @@
                     color-mix(in srgb, var(--active-bg-color) 78%, #070504) 100%
                 );
             background-clip: padding-box;
-            backdrop-filter: blur(14px);
-            -webkit-backdrop-filter: blur(14px);
+            /* No backdrop blur: the fill is solid, so it showed nothing, and Chromium redrew the blurred buttons
+               unevenly while the reels scrolled behind them, which flickered. (Phones' glass buttons keep theirs.) */
             cursor: pointer;
             display: flex;
             align-items: center;
@@ -3786,7 +3789,7 @@
     </style>
     <link rel="stylesheet" href="volume-control.css?v=9">
     <link rel="stylesheet" href="contact-capsule.css?v=16">
-    <link rel="stylesheet" href="comments.css?v=34">
+    <link rel="stylesheet" href="comments.css?v=35">
     <link rel="stylesheet" href="dither-background.css?v=15">
 </head>
 

@@ -259,7 +259,7 @@ body.vc-comments-off .content-info-right, body.vc-comments-off .vc-dock {
         /* Padding is room for the pills' shadows; pulled back by the same, the first pill lines up with the reel. */
         top: calc(50% - var(--tablet-frame-width) * 8 / 9 - 30px); max-height: calc(var(--tablet-frame-width) * 16 / 9 - 82px);
         padding: 30px 14px; margin: 0 -14px; box-sizing: content-box; gap: 10px;
-        overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+        overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
         transform: translateX(30px); }
     body:not(.desktop-fullscreen-mode) :is(.video-section:not(.landscape-mode), .landing-section).active .content-info-right.vc-scroll { transform: none; }
     :is(.video-section:not(.landscape-mode), .landing-section) .content-info-right.vc-scroll .comment-pill {
@@ -268,6 +268,7 @@ body.vc-comments-off .content-info-right, body.vc-comments-off .vc-dock {
         display: block !important; left: var(--t-col-left); width: var(--t-col);
         top: calc(50% + var(--tablet-frame-width) * 8 / 9); }
     .vc-dock .comment-pill.vc-composer { max-width: none; font-size: 13px; }
-    /* Off, the column has no width to give: it waits out of sight rather than squeezing. */
-    body.vc-comments-off .content-info-right.vc-scroll, body.vc-comments-off .vc-dock { width: 220px; }
+    /* Off, the column has no width to give: it waits out of sight at its narrowest rather than squeezing to
+       nothing (as specific as the rules above, which it must outweigh). */
+    body.vc-comments-off:not(.desktop-fullscreen-mode) :is(.video-section:not(.landscape-mode), .landing-section) :is(.content-info-right.vc-scroll, .vc-dock) { width: 220px; }
 }
