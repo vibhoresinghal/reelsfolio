@@ -104,6 +104,8 @@ Keep these when changing the page:
   the worker's cron, `[triggers]` in `wrangler.toml`, `notifyLikes`). Local visits' likes are left out.
 - `analytics-sw.js` is the dashboard's service worker. Its scope is `analytics.html` alone, it handles no requests,
   and it only shows the notifications and opens the dashboard where they point.
+  Its status-bar icon follows the kind: `assets/notify-comment.png` for a comment, `assets/notify-like.png` for
+  likes, the dashboard's bars (`assets/analytics-badge.png`) for the test. They are white on clear, as Android needs.
 - The worker keeps devices in `push_subscriptions` (at most ten) and sends Web Push itself (VAPID signing and
   RFC 8291 encryption, no library). The VAPID keys are made on first use and kept in `push_state`; there is no
   secret to set. A device the push service reports gone (404, 410) is forgotten.
