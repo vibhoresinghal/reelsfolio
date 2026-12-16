@@ -262,3 +262,21 @@ html .overview-story { padding: 4px 2px 6px !important; border: 0 !important; ba
 @media (max-width: 800px) { .rename-form input { font-size: 21px; } }
 /* While renaming, the previous and next arrows step aside so the field has the width. */
 .visit-dialog.is-renaming #previousGuest, .visit-dialog.is-renaming #nextGuest { display: none; }
+
+/* Notifications: a bell in the header with a small dot while this device is switched on, and its panel. */
+.notify-button { position: relative; }
+.notify-dot { position: absolute; top: 7px; right: 7px; width: 6px; height: 6px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--bg); opacity: 0; transition: opacity 160ms; }
+.notify-button.is-on .notify-dot { opacity: 1; }
+.notify-panel { padding: 6px; }
+.notify-title { margin: 0; padding: 8px 10px 6px; font-size: 11px; font-weight: 500; letter-spacing: .02em; color: var(--muted); }
+.notify-row { width: 100%; border: 0; background: none; color: inherit; font: inherit; text-align: left; }
+.notify-row small { display: block; margin-top: 1px; font-size: 11px; color: var(--muted); }
+.notify-row .switch-track { flex: 0 0 auto; }
+.notify-row[aria-checked=true] .switch-track { background: var(--k160); }
+.notify-row[aria-checked=true] .switch-track::after { background: var(--k161); transform: translateX(11px); }
+.notify-row:hover:not([aria-disabled=true]) { background: var(--k135); }
+.notify-note { margin: 0; padding: 6px 10px 4px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.notify-note[hidden] { display: none; }
+.notify-test { margin: 2px 4px 4px; padding: 6px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 12px; font-weight: 500; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.notify-test[hidden] { display: none; }
+@media (max-width: 800px) { .notify-dot { top: 11px; right: 11px; } }

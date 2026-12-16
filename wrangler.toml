@@ -11,3 +11,7 @@ id = "995a218341454b0da182becde8ddd415"
 binding = "ANALYTICS"
 database_name = "reelfolio-analytics"
 database_id = "4e5e1376-0429-486c-b1b5-3cdc106c0de8"
+
+# Gathers new likes into one notification for the dashboard's phones.
+[triggers]
+crons = ["*/10 * * * *"]

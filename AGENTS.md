@@ -97,6 +97,19 @@ Keep these when changing the page:
 - The dashboard shows the place on visitor rows and in the visitor panel, and Sources lists visits by country;
   a country opens Visitors filtered to it (`place=` in the address).
 
+## Notifications on your phone
+
+- The bell in the dashboard's header switches the device it is on for notifications: new comments (sent the moment
+  one is posted, after the visitor has their answer) and likes on reels and comments (gathered every ten minutes by
+  the worker's cron, `[triggers]` in `wrangler.toml`, `notifyLikes`). Local visits' likes are left out.
+- `analytics-sw.js` is the dashboard's service worker. Its scope is `analytics.html` alone, it handles no requests,
+  and it only shows the notifications and opens the dashboard where they point.
+- The worker keeps devices in `push_subscriptions` (at most ten) and sends Web Push itself (VAPID signing and
+  RFC 8291 encryption, no library). The VAPID keys are made on first use and kept in `push_state`; there is no
+  secret to set. A device the push service reports gone (404, 410) is forgotten.
+- Android: Chrome, with the dashboard installed or not. iPhone: only once added to the Home Screen (iOS 16.4+).
+- `tests/comments-worker.test.cjs` decrypts what the worker sends and checks the signature, as a browser would.
+
 ## Checks
 
 - Tests: `for f in tests/*.cjs; do node "$f"; done`. All eleven files should pass.

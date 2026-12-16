@@ -33,8 +33,7 @@ CREATE TABLE IF NOT EXISTS events (
 );
 
 CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id);
-CREATE INDEX IF NOT EXISTS idx_events_action ON events(action);
-CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts);
+CREATE INDEX IF NOT EXISTS idx_events_action_ts ON events(action, ts);
 CREATE INDEX IF NOT EXISTS idx_sessions_started ON sessions(started_at);
 CREATE INDEX IF NOT EXISTS idx_sessions_visitor ON sessions(visitor_id);
 
@@ -86,3 +85,14 @@ CREATE TABLE IF NOT EXISTS visitor_labels (
   label TEXT NOT NULL,
   updated_at INTEGER NOT NULL
 );
+
+-- Devices the dashboard sends notifications to, and the push keys and like round-up time.
+CREATE TABLE IF NOT EXISTS push_subscriptions (
+  endpoint TEXT PRIMARY KEY,
+  p256dh TEXT NOT NULL,
+  auth TEXT NOT NULL,
+  comments INTEGER NOT NULL DEFAULT 1,
+  likes INTEGER NOT NULL DEFAULT 1,
+  created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS push_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);

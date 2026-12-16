@@ -1332,6 +1332,7 @@ async function unlock(secret) {
     try {localStorage.removeItem(TOKEN_KEY);sessionStorage.removeItem(TOKEN_KEY);($('remember').checked?localStorage:sessionStorage).setItem(TOKEN_KEY,token);} catch(_) {}
     $('gate').hidden=true; $('app').hidden=false; $('tokenInput').value='';
     loadComments();
+    loadPush();
 }
 function lockRoom() {
     boardController?.abort();boardController=null;dismissDetail();
@@ -1402,3 +1403,104 @@ const filterObserver = new IntersectionObserver(([entry]) => {
 filterObserver.observe($('filterAnchor'));
 
 setInterval(()=>{ if (lastUpdated && !document.hidden && /^Updated/.test($('freshness').textContent)) $('freshness').textContent = relativeUpdate(lastUpdated); }, 30000);
+
+// ---- Notifications on this device ----
+// The bell in the header switches this device on for new comments and for likes (gathered every ten minutes by the
+// worker). The service worker (analytics-sw.js, scoped to this page alone) shows them and opens the dashboard.
+const pushable = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+const onIos = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const installed = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+const push = {device: null, publicKey: '', busy: false, note: ''};
+const swReady = pushable ? navigator.serviceWorker.register('analytics-sw.js', {scope: './analytics.html', updateViaCache: 'none'})
+    .catch(error => { console.warn('Service worker', error); return null; }) : Promise.resolve(null);
+if (pushable) navigator.serviceWorker.addEventListener('message', event => {
+    const target = event.data && event.data.open;
+    if (target && new URL(target).pathname === location.pathname) { location.hash = new URL(target).hash; }
+});
+const keyBytes = text => Uint8Array.from(atob(text.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((text.length + 3) % 4)), c => c.charCodeAt(0));
+
+function renderPush() {
+    const on = push.device || {comments: false, likes: false};
+    for (const row of $('notifyPanel').querySelectorAll('[data-push]')) {
+        row.setAttribute('aria-checked', String(!!on[row.dataset.push]));
+        row.setAttribute('aria-disabled', String(push.busy || !pushable));
+    }
+    $('notifyBtn').classList.toggle('is-on', !!push.device);
+    $('notifyTest').hidden = !push.device;
+    let note = push.note;
+    if (!note && !pushable) note = onIos && !installed ? 'On iPhone, add the dashboard to your Home Screen, open it from there and switch this on.' : 'This browser can’t show notifications.';
+    else if (!note && Notification.permission === 'denied') note = 'Notifications are blocked for this site. Allow them in the browser’s site settings.';
+    $('notifyNote').textContent = note;
+    $('notifyNote').hidden = !note;
+}
+
+async function currentSubscription() {
+    const registration = await swReady;
+    return registration ? registration.pushManager.getSubscription() : null;
+}
+
+async function loadPush() {
+    push.note = '';
+    renderPush();
+    if (!pushable || !token) return;
+    try {
+        const subscription = await currentSubscription();
+        const status = await api('/analytics/push' + (subscription ? '?endpoint=' + encodeURIComponent(subscription.endpoint) : ''));
+        push.publicKey = status.publicKey;
+        push.device = subscription ? status.device : null;
+    } catch (error) { push.note = 'Couldn’t check notifications. ' + error.message; }
+    renderPush();
+}
+
+async function setPush(kind, wanted) {
+    if (push.busy || !pushable) return;
+    const next = {...(push.device || {comments: false, likes: false}), [kind]: wanted};
+    push.busy = true; push.note = ''; renderPush();
+    try {
+        let subscription = await currentSubscription();
+        if (!next.comments && !next.likes) {
+            if (subscription) { await postAdmin('/analytics/push/unsubscribe', {endpoint: subscription.endpoint}); await subscription.unsubscribe(); }
+            push.device = null;
+        } else {
+            if (Notification.permission !== 'granted' && await Notification.requestPermission() !== 'granted') {
+                push.note = Notification.permission === 'denied' ? '' : 'Allow notifications to switch this on.';
+                return;
+            }
+            if (!push.publicKey) push.publicKey = (await api('/analytics/push')).publicKey;
+            const registration = await swReady;
+            if (!registration) throw new Error('The service worker did not start.');
+            subscription = subscription || await registration.pushManager.subscribe({userVisibleOnly: true, applicationServerKey: keyBytes(push.publicKey)});
+            push.device = (await postAdmin('/analytics/push/subscribe', {subscription: subscription.toJSON(), ...next})).device;
+        }
+    } catch (error) {
+        push.note = 'Couldn’t change that. ' + error.message;
+    } finally { push.busy = false; renderPush(); }
+}
+
+function placeNotifyPanel() {
+    const button = $('notifyBtn').getBoundingClientRect(), panel = $('notifyPanel');
+    const width = Math.min(300, innerWidth - 24);
+    panel.style.width = width + 'px';
+    panel.style.top = Math.round(button.bottom + 8) + 'px';
+    panel.style.left = Math.round(Math.max(12, Math.min(button.right - width, innerWidth - width - 12))) + 'px';
+}
+$('notifyPanel').addEventListener('beforetoggle', event => {
+    const opening = event.newState === 'open';
+    $('notifyBtn').setAttribute('aria-expanded', String(opening));
+    if (opening) { placeNotifyPanel(); loadPush(); }
+});
+$('notifyPanel').addEventListener('click', event => {
+    const row = event.target.closest('[data-push]');
+    if (row) setPush(row.dataset.push, row.getAttribute('aria-checked') !== 'true');
+});
+$('notifyTest').onclick = async () => {
+    push.note = 'Sending…'; renderPush();
+    try {
+        const subscription = await currentSubscription();
+        const result = await postAdmin('/analytics/push/test', {endpoint: subscription && subscription.endpoint});
+        push.note = result.ok ? 'Sent. It should arrive in a few seconds.' : `The push service answered ${result.status}.`;
+    } catch (error) { push.note = 'Couldn’t send it. ' + error.message; }
+    renderPush();
+};
+addEventListener('resize', () => { if ($('notifyPanel').matches(':popover-open')) placeNotifyPanel(); });
+renderPush();

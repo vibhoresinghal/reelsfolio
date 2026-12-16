@@ -21,8 +21,15 @@ function d1() {
 
 function worker(env = {}) {
     const database = d1();
+    const sent = [];
     const context = vm.createContext({URL, URLSearchParams, Response, Request, Headers, Date, Math, console,
-        crypto, TextEncoder, env: {ANALYTICS: database, ANALYTICS_TOKEN: 'secret', ...env}});
+        crypto, TextEncoder, btoa, atob, env: {ANALYTICS: database, ANALYTICS_TOKEN: 'secret', ...env},
+        // The outside world: push services record what they are sent; the site's video list gives project names.
+        fetch: async (url, init = {}) => {
+            if (String(url).endsWith('videos.json')) return new Response(JSON.stringify({tabs: [{videos: [{id: 't1v1', title: 'HueRex'}]}]}));
+            sent.push({url: String(url), headers: init.headers, body: init.body});
+            return new Response('', {status: String(url).includes('gone') ? 410 : 201});
+        }});
     vm.runInContext(fs.readFileSync(require.resolve('../cloudflare-worker.js'), 'utf8').replace('export default', 'var worker ='), context);
     const call = async (method, path, body, headers = {}, cf) => {
         context.request = new Request('https://worker.test' + path, {method, headers: {'CF-Connecting-IP': '1.2.3.4', ...headers},
@@ -33,7 +40,8 @@ function worker(env = {}) {
         return {status: response.status, body: await response.json(), cache: response.headers.get('Cache-Control'),
             at: Number(response.headers.get('X-Comments-At')), exposed: response.headers.get('Access-Control-Expose-Headers')};
     };
-    return {call, database};
+    const run = code => vm.runInContext(code, context);
+    return {call, database, sent, run, context};
 }
 const post = (w, fields, ip) => w.call('POST', '/comments', {videoId: 't1v1', visitorId: 'visitor-123456', ...fields},
     ip ? {'CF-Connecting-IP': ip} : {});
@@ -324,4 +332,136 @@ test('the dashboard can name a visitor, rename them and clear the name, behind t
     assert.equal('visitor-123456' in labels, false, 'an empty name clears it');
     assert.equal((await w.call('POST', '/analytics/labels', {visitorId: 'bad id!', label: 'x'}, auth)).status, 400);
     assert.doesNotMatch(JSON.stringify((await w.call('GET', '/comments/all')).body), /visitor-abcdef|xxxx/, 'names never reach the public site');
+});
+
+// ---- Notifications ----
+const {webcrypto: wc} = require('node:crypto');
+const b64u = bytes => Buffer.from(bytes).toString('base64url');
+async function device(endpoint = 'https://push.example/send/abc') {
+    const pair = await wc.subtle.generateKey({name: 'ECDH', namedCurve: 'P-256'}, true, ['deriveBits']);
+    const publicRaw = new Uint8Array(await wc.subtle.exportKey('raw', pair.publicKey));
+    const auth = wc.getRandomValues(new Uint8Array(16));
+    return {pair, publicRaw, auth, subscription: {endpoint, keys: {p256dh: b64u(publicRaw), auth: b64u(auth)}}};
+}
+async function hkdfNode(salt, ikm, info, length) {
+    const key = await wc.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+    return new Uint8Array(await wc.subtle.deriveBits({name: 'HKDF', hash: 'SHA-256', salt, info}, key, length * 8));
+}
+// What a browser does with a push: undo the RFC 8291 encryption with its own private key.
+async function open(dev, body) {
+    const bytes = new Uint8Array(body);
+    const salt = bytes.slice(0, 16), idlen = bytes[20], serverPublic = bytes.slice(21, 21 + idlen), sealed = bytes.slice(21 + idlen);
+    const serverKey = await wc.subtle.importKey('raw', serverPublic, {name: 'ECDH', namedCurve: 'P-256'}, false, []);
+    const shared = new Uint8Array(await wc.subtle.deriveBits({name: 'ECDH', public: serverKey}, dev.pair.privateKey, 256));
+    const enc = t => new TextEncoder().encode(t);
+    const ikm = await hkdfNode(dev.auth, shared, Buffer.concat([enc('WebPush: info\0'), dev.publicRaw, serverPublic]), 32);
+    const cek = await wc.subtle.importKey('raw', await hkdfNode(salt, ikm, enc('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['decrypt']);
+    const nonce = await hkdfNode(salt, ikm, enc('Content-Encoding: nonce\0'), 12);
+    const plain = new Uint8Array(await wc.subtle.decrypt({name: 'AES-GCM', iv: nonce}, cek, sealed));
+    assert.equal(plain[plain.length - 1], 2, 'last-record padding marker');
+    return JSON.parse(new TextDecoder().decode(plain.slice(0, -1)));
+}
+// The push service's check: the VAPID token is signed by the key the dashboard subscribed with.
+async function vapidOk(authorization, publicKey, endpoint) {
+    const [, token, k] = authorization.match(/^vapid t=([^,]+), k=(.+)$/);
+    assert.equal(k, publicKey);
+    const [h, c, sig] = token.split('.');
+    const claims = JSON.parse(Buffer.from(c, 'base64url'));
+    assert.equal(claims.aud, new URL(endpoint).origin);
+    assert.ok(claims.exp > Date.now() / 1000);
+    const key = await wc.subtle.importKey('raw', Buffer.from(k, 'base64url'), {name: 'ECDSA', namedCurve: 'P-256'}, false, ['verify']);
+    return wc.subtle.verify({name: 'ECDSA', hash: 'SHA-256'}, key, Buffer.from(sig, 'base64url'), new TextEncoder().encode(`${h}.${c}`));
+}
+const auth = {Authorization: 'Bearer secret'};
+
+test('the dashboard switches a device on, and a visitor comment reaches it encrypted and signed', async () => {
+    const w = worker(), dev = await device();
+    assert.equal((await w.call('POST', '/analytics/push/subscribe', {subscription: dev.subscription})).status, 401, 'token needed');
+    const status = (await w.call('GET', '/analytics/push', undefined, auth)).body;
+    assert.match(status.publicKey, /^[A-Za-z0-9_-]{87}$/);
+    assert.equal(status.device, null);
+    assert.equal((await w.call('GET', '/analytics/push', undefined, auth)).body.publicKey, status.publicKey, 'the keys are kept');
+    assert.equal((await w.call('POST', '/analytics/push/subscribe', {subscription: {endpoint: 'http://push.example/x', keys: dev.subscription.keys}}, auth)).status, 400, 'https only');
+    assert.deepEqual((await w.call('POST', '/analytics/push/subscribe', {subscription: dev.subscription, likes: false}, auth)).body, {device: {comments: true, likes: false}});
+    assert.deepEqual((await w.call('GET', '/analytics/push?endpoint=' + encodeURIComponent(dev.subscription.endpoint), undefined, auth)).body.device, {comments: true, likes: false});
+
+    await w.call('POST', '/analytics/labels', {visitorId: 'visitor-123456', label: 'Priya'}, auth);
+    await post(w, {text: 'Love how calm this feels.', name: 'Kabir'});
+    assert.equal(w.sent.length, 1);
+    const push = w.sent[0];
+    assert.equal(push.url, dev.subscription.endpoint);
+    assert.equal(push.headers['Content-Encoding'], 'aes128gcm');
+    assert.ok(await vapidOk(push.headers.Authorization, status.publicKey, push.url), 'signature verifies');
+    assert.deepEqual(await open(dev, push.body), {title: 'Priya · HueRex', body: 'Love how calm this feels.', url: './analytics.html#comments', tag: push.body && (await open(dev, push.body)).tag});
+    assert.match((await open(dev, push.body)).tag, /^comment-\d+$/);
+
+    const test = await w.call('POST', '/analytics/push/test', {endpoint: dev.subscription.endpoint}, auth);
+    assert.deepEqual(test.body, {status: 201, ok: true});
+    assert.equal((await open(dev, w.sent[1].body)).title, 'Notifications are on');
+
+    await w.call('POST', '/analytics/push/unsubscribe', {endpoint: dev.subscription.endpoint}, auth);
+    await post(w, {text: 'Another one'});
+    assert.equal(w.sent.length, 2, 'switched off: nothing sent');
+});
+
+test('a blocked visitor, the hidden bot field and a gone device send nothing more', async () => {
+    const w = worker(), dev = await device('https://push.example/gone/1');
+    await w.call('POST', '/analytics/push/subscribe', {subscription: dev.subscription}, auth);
+    await post(w, {text: 'bot', website: 'spam.example'});
+    assert.equal(w.sent.length, 0);
+    await post(w, {text: 'hello'});
+    assert.equal(w.sent.length, 1);
+    assert.equal(w.database.db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions').get().n, 0, 'a 410 forgets the device');
+});
+
+test('likes are gathered into one notification, the owner\'s local visits left out', async () => {
+    const w = worker(), dev = await device();
+    await w.call('POST', '/analytics/push/subscribe', {subscription: dev.subscription, comments: false}, auth);
+    const db = w.database.db;
+    // As if the device was switched on a minute ago.
+    const start = Date.now() - 60000;
+    db.prepare("UPDATE push_state SET value = ? WHERE key = 'likes_at'").run(String(start));
+    const t = start + 1000;
+    db.prepare("INSERT INTO sessions (id, started_at, landing_path) VALUES ('s-visitor-1', ?, 'https://vibhoresinghal.com/reelsfolio/')").run(t);
+    db.prepare("INSERT INTO sessions (id, started_at, landing_path) VALUES ('s-local-123', ?, 'http://127.0.0.1:8765/')").run(t);
+    const ev = db.prepare("INSERT INTO events (session_id, ts, action, payload) VALUES (?, ?, 'like_toggle', ?)");
+    ev.run('s-visitor-1', t, '{"videoId":"t1v1","liked":true}');
+    ev.run('s-visitor-1', t, '{"videoId":"t1v1","liked":false}');
+    ev.run('s-visitor-1', t, '{"videoId":"t1v1","liked":true}');
+    ev.run('s-visitor-1', t, '{"videoId":"t9v9","liked":true}');
+    ev.run('s-local-123', t, '{"videoId":"t1v1","liked":true}');
+    await post(w, {text: 'nice'});
+    assert.equal(w.sent.length, 0, 'comments switched off on this device');
+    const {id} = db.prepare('SELECT id FROM comments').get();
+    await like(w, id, 'visitor-abcdef');
+
+    await w.run('worker.scheduled({}, env, {waitUntil: p => { globalThis.waiting = p; }})');
+    await w.context.waiting;
+    assert.equal(w.sent.length, 1);
+    const message = await open(dev, w.sent[0].body);
+    assert.equal(message.title, '4 new likes');
+    assert.equal(message.body, 'HueRex: 2 · A reel: 1 · Comments: 1');
+
+    await w.run('worker.scheduled({}, env, {waitUntil: p => { globalThis.waiting = p; }})');
+    await w.context.waiting;
+    assert.equal(w.sent.length, 1, 'nothing new, nothing sent');
+});
+
+test('a burst of actions writes the visit once; its end moves on in ten-second steps, never backwards', async () => {
+    const w = worker(), db = w.database.db, t0 = Date.now() - 120000;
+    const event = (action, ts) => w.call('POST', '/events', {sessionId: 'session-burst1', action, ts, visitorId: 'visitor-123456', payload: {videoId: 't1v1'}}, {}, {country: 'IN'});
+    await event('session_start', t0);
+    const changes = () => db.prepare('SELECT total_changes() AS n').get().n;
+    let before = changes();
+    await event('video_view', t0 + 2000);
+    assert.equal(changes() - before, 1, 'only the event row; the visit is not rewritten');
+    assert.equal(db.prepare('SELECT ended_at FROM sessions').get().ended_at, t0);
+    before = changes();
+    await event('video_heartbeat', t0 + 15000);
+    assert.equal(changes() - before, 2, 'the event and the visit');
+    assert.equal(db.prepare('SELECT ended_at FROM sessions').get().ended_at, t0 + 15000);
+    await event('video_heartbeat', t0 - 30000);
+    assert.equal(db.prepare('SELECT ended_at FROM sessions').get().ended_at, t0 + 15000, 'a late, older event does not pull the end back');
+    const indexes = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'events'").all().map(r => r.name).sort();
+    assert.deepEqual(indexes, ['idx_events_action_ts', 'idx_events_session']);
 });

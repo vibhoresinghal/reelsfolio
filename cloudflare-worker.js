@@ -54,7 +54,12 @@ const PAYLOAD_KEYS = new Set([
 ]);
 
 export default {
-    async fetch(request, env) {
+    // Every ten minutes (wrangler.toml): tell the dashboard's phones about new likes, grouped.
+    async scheduled(event, env, ctx) {
+        if (env.ANALYTICS) ctx.waitUntil(notifyLikes(env).catch(error => console.error('Like notifications failed', error)));
+    },
+
+    async fetch(request, env, ctx) {
         if (request.method === 'OPTIONS') {
             return new Response(null, { headers: CORS_HEADERS });
         }
@@ -99,7 +104,7 @@ export default {
             }
 
             if (request.method === 'POST' && url.pathname === '/comments') {
-                return handleCommentPost(request, env, headers);
+                return handleCommentPost(request, env, headers, ctx);
             }
 
             if (request.method === 'POST' && url.pathname === '/comments/like') {
@@ -146,6 +151,22 @@ export default {
 
                 if (request.method === 'POST' && url.pathname === '/analytics/comments/bulk') {
                     return handleCommentBulk(request, env, headers);
+                }
+
+                if (request.method === 'GET' && url.pathname === '/analytics/push') {
+                    return handlePushStatus(url, env, headers);
+                }
+
+                if (request.method === 'POST' && url.pathname === '/analytics/push/subscribe') {
+                    return handlePushSubscribe(request, env, headers);
+                }
+
+                if (request.method === 'POST' && url.pathname === '/analytics/push/unsubscribe') {
+                    return handlePushUnsubscribe(request, env, headers);
+                }
+
+                if (request.method === 'POST' && url.pathname === '/analytics/push/test') {
+                    return handlePushTest(request, env, headers);
                 }
 
                 if (request.method === 'GET' && url.pathname === '/analytics/labels') {
@@ -280,7 +301,7 @@ async function loadComments(env) {
     return byVideo;
 }
 
-async function handleCommentPost(request, env, headers) {
+async function handleCommentPost(request, env, headers, ctx) {
     if (!env.ANALYTICS) return json({ error: 'unavailable', message: 'Comments are resting. Try again soon.' }, 503, headers);
     let body;
     try { body = await readJson(request); } catch (_) { body = null; }
@@ -329,6 +350,11 @@ async function handleCommentPost(request, env, headers) {
         RETURNING id, video_id, text, name, avatar_seed, created_at
     `).bind(videoId, text, name || null, visitorId || null, seed, ipHash, now, blocked ? 'hidden' : 'visible').first();
     commentsMemo = { value: null, at: 0 };
+    // Tell the dashboard's phones, after answering: the visitor does not wait for it.
+    if (!blocked) {
+        const sending = notifyComment(env, { ...row, visitor_id: visitorId }).catch(error => console.error('Comment notification failed', error));
+        if (ctx && ctx.waitUntil) ctx.waitUntil(sending); else await sending;
+    }
     return json({ comment: publicComment(row) }, 200, headers);
 }
 
@@ -438,6 +464,227 @@ async function handleBlockAdd(request, env, headers) {
     `).bind(ipHash, ipHash, comment.visitor_id || null, comment.visitor_id || null).all();
     commentsMemo = { value: null, at: 0 };
     return json({ block, hiddenIds: (hidden.results || []).map(r => r.id) }, 200, headers);
+}
+
+// ---- Notifications on the dashboard's phones (Web Push) ----
+// The dashboard, installed as an app, registers each device it is switched on for (push_subscriptions). A visitor's
+// comment is sent at once; likes, on reels and on comments, are gathered every ten minutes into one notification.
+// The signing keys (VAPID) are made on first use and kept in push_state, so there is no secret to set up.
+const PUSH_SUBJECT = 'https://vibhoresinghal.com/reelsfolio/';
+const PUSH_DEVICES_MAX = 10;
+const pushReady = new WeakSet();
+async function ensurePushTables(db) {
+    if (pushReady.has(db)) return;
+    await db.batch([
+        db.prepare(`
+            CREATE TABLE IF NOT EXISTS push_subscriptions (
+                endpoint TEXT PRIMARY KEY,
+                p256dh TEXT NOT NULL,
+                auth TEXT NOT NULL,
+                comments INTEGER NOT NULL DEFAULT 1,
+                likes INTEGER NOT NULL DEFAULT 1,
+                created_at INTEGER NOT NULL
+            )
+        `),
+        db.prepare('CREATE TABLE IF NOT EXISTS push_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)'),
+    ]);
+    pushReady.add(db);
+}
+
+const b64url = bytes => btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const fromB64url = text => Uint8Array.from(atob(String(text).replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((String(text).length + 3) % 4)), c => c.charCodeAt(0));
+const utf8 = text => new TextEncoder().encode(text);
+const joinBytes = (...parts) => {
+    const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+    let at = 0; for (const p of parts) { out.set(p, at); at += p.length; }
+    return out;
+};
+
+async function vapidKeys(env) {
+    const db = env.ANALYTICS;
+    const row = await db.prepare("SELECT value FROM push_state WHERE key = 'vapid'").first();
+    if (row) return JSON.parse(row.value);
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const keys = {
+        publicKey: b64url(await crypto.subtle.exportKey('raw', pair.publicKey)),
+        privateJwk: await crypto.subtle.exportKey('jwk', pair.privateKey),
+    };
+    // Two first requests at once: the first one kept wins, and both use it.
+    await db.prepare("INSERT OR IGNORE INTO push_state (key, value) VALUES ('vapid', ?)").bind(JSON.stringify(keys)).run();
+    return JSON.parse((await db.prepare("SELECT value FROM push_state WHERE key = 'vapid'").first()).value);
+}
+
+async function vapidHeader(keys, endpoint) {
+    const header = b64url(utf8(JSON.stringify({ typ: 'JWT', alg: 'ES256' })));
+    const claims = b64url(utf8(JSON.stringify({ aud: new URL(endpoint).origin, exp: Math.floor(Date.now() / 1000) + 12 * 3600, sub: PUSH_SUBJECT })));
+    const key = await crypto.subtle.importKey('jwk', keys.privateJwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['sign']);
+    const signature = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, key, utf8(`${header}.${claims}`));
+    return `vapid t=${header}.${claims}.${b64url(signature)}, k=${keys.publicKey}`;
+}
+
+async function hkdf(salt, ikm, info, length) {
+    const key = await crypto.subtle.importKey('raw', ikm, 'HKDF', false, ['deriveBits']);
+    return new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt, info }, key, length * 8));
+}
+
+// The message, encrypted for one device as Web Push requires (RFC 8291, aes128gcm): only that browser can read it.
+async function encryptPush(subscription, text) {
+    const devicePublic = fromB64url(subscription.p256dh), authSecret = fromB64url(subscription.auth);
+    const local = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const localPublic = new Uint8Array(await crypto.subtle.exportKey('raw', local.publicKey));
+    const deviceKey = await crypto.subtle.importKey('raw', devicePublic, { name: 'ECDH', namedCurve: 'P-256' }, false, []);
+    const shared = new Uint8Array(await crypto.subtle.deriveBits({ name: 'ECDH', public: deviceKey }, local.privateKey, 256));
+    const ikm = await hkdf(authSecret, shared, joinBytes(utf8('WebPush: info\0'), devicePublic, localPublic), 32);
+    const salt = crypto.getRandomValues(new Uint8Array(16));
+    const cek = await crypto.subtle.importKey('raw', await hkdf(salt, ikm, utf8('Content-Encoding: aes128gcm\0'), 16), 'AES-GCM', false, ['encrypt']);
+    const nonce = await hkdf(salt, ikm, utf8('Content-Encoding: nonce\0'), 12);
+    const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv: nonce }, cek, joinBytes(utf8(text), new Uint8Array([2]))));
+    const head = new Uint8Array(21);
+    head.set(salt); new DataView(head.buffer).setUint32(16, 4096); head[20] = localPublic.length;
+    return joinBytes(head, localPublic, sealed);
+}
+
+// Sends { title, body, url, tag } to one device. A device that has gone (404, 410) is forgotten.
+async function sendPush(env, subscription, message, keys) {
+    const response = await fetch(subscription.endpoint, {
+        method: 'POST',
+        headers: {
+            Authorization: await vapidHeader(keys, subscription.endpoint),
+            'Content-Encoding': 'aes128gcm',
+            'Content-Type': 'application/octet-stream',
+            TTL: '86400',
+            Urgency: 'normal',
+        },
+        body: await encryptPush(subscription, JSON.stringify(message)),
+    });
+    if (response.status === 404 || response.status === 410) {
+        await env.ANALYTICS.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(subscription.endpoint).run();
+    }
+    return response.status;
+}
+
+async function pushToAll(env, kind, message) {
+    await ensurePushTables(env.ANALYTICS);
+    const devices = (await env.ANALYTICS.prepare(`SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE ${kind === 'likes' ? 'likes' : 'comments'} = 1`).all()).results || [];
+    if (!devices.length) return 0;
+    const keys = await vapidKeys(env);
+    await Promise.all(devices.map(device => sendPush(env, device, message, keys).catch(error => console.error('Push failed', error))));
+    return devices.length;
+}
+
+// Project names, from the site's own list, so a notification can say where. Kept for an hour.
+let projectNamesMemo = { value: null, at: 0 };
+async function projectNames() {
+    if (projectNamesMemo.value && Date.now() - projectNamesMemo.at < 3600000) return projectNamesMemo.value;
+    const names = { landing: 'the intro' };
+    try {
+        const response = await fetch(PUSH_SUBJECT + 'videos.json', { cf: { cacheTtl: 3600 } });
+        const data = await response.json();
+        (function walk(value) {
+            if (Array.isArray(value)) { value.forEach(walk); return; }
+            if (!value || typeof value !== 'object') return;
+            if (typeof value.id === 'string' && typeof value.title === 'string' && !names[value.id]) names[value.id] = value.title;
+            Object.values(value).forEach(walk);
+        })(data);
+    } catch (_) { /* a notification without the project's name is still useful */ }
+    projectNamesMemo = { value: names, at: Date.now() };
+    return names;
+}
+
+const clip = (text, max) => text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text;
+
+async function notifyComment(env, row) {
+    if (!row) return;
+    const db = env.ANALYTICS;
+    await ensurePushTables(db);
+    const wanted = await db.prepare('SELECT 1 FROM push_subscriptions WHERE comments = 1 LIMIT 1').first();
+    if (!wanted) return;
+    // Your own name for them first, then the one they signed with.
+    const label = row.visitor_id ? await db.prepare('SELECT label FROM visitor_labels WHERE visitor_id = ?').bind(row.visitor_id).first().catch(() => null) : null;
+    const who = label?.label || row.name || `Guest ${guestNumber(row.avatar_seed || String(row.id))}`;
+    const where = (await projectNames())[row.video_id];
+    await pushToAll(env, 'comments', {
+        title: where ? `${who} · ${where}` : `${who} commented`,
+        body: clip(row.text, 160),
+        url: './analytics.html#comments',
+        tag: `comment-${row.id}`,
+    });
+}
+
+// Likes since the last run, on reels (the visits' like events, the owner's local visits left out) and on comments.
+async function notifyLikes(env, now = Date.now()) {
+    const db = env.ANALYTICS;
+    await ensurePushTables(db);
+    const last = Number((await db.prepare("SELECT value FROM push_state WHERE key = 'likes_at'").first())?.value) || 0;
+    await db.prepare("INSERT INTO push_state (key, value) VALUES ('likes_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value").bind(String(now)).run();
+    if (!last) return null;
+    const wanted = await db.prepare('SELECT 1 FROM push_subscriptions WHERE likes = 1 LIMIT 1').first();
+    if (!wanted) return null;
+    const reels = (await db.prepare(`
+        SELECT json_extract(e.payload, '$.videoId') AS video_id, COUNT(*) AS n
+        FROM events e JOIN sessions s ON s.id = e.session_id
+        WHERE e.ts > ? AND e.ts <= ? AND e.action = 'like_toggle' AND json_extract(e.payload, '$.liked') = 1 AND NOT ${localSessionSql('s')}
+        GROUP BY video_id ORDER BY n DESC
+    `).bind(last, now).all()).results || [];
+    const onComments = Number((await db.prepare('SELECT COUNT(*) AS n FROM comment_likes WHERE created_at > ? AND created_at <= ?').bind(last, now).first())?.n) || 0;
+    const total = reels.reduce((n, r) => n + Number(r.n), 0) + onComments;
+    if (!total) return null;
+    const names = await projectNames();
+    const parts = reels.slice(0, 3).map(r => `${names[r.video_id] || 'A reel'}: ${r.n}`);
+    if (reels.length > 3) parts.push(`Other reels: ${reels.slice(3).reduce((n, r) => n + Number(r.n), 0)}`);
+    if (onComments) parts.push(`Comments: ${onComments}`);
+    const message = { title: `${total} new like${total === 1 ? '' : 's'}`, body: parts.join(' · '), url: './analytics.html#projects', tag: `likes-${now}` };
+    await pushToAll(env, 'likes', message);
+    return message;
+}
+
+async function handlePushStatus(url, env, headers) {
+    await ensurePushTables(env.ANALYTICS);
+    const keys = await vapidKeys(env);
+    const endpoint = url.searchParams.get('endpoint');
+    const device = endpoint ? await env.ANALYTICS.prepare('SELECT comments, likes FROM push_subscriptions WHERE endpoint = ?').bind(endpoint).first() : null;
+    return json({ publicKey: keys.publicKey, device: device ? { comments: !!device.comments, likes: !!device.likes } : null }, 200, headers);
+}
+
+// { subscription: { endpoint, keys: { p256dh, auth } }, comments, likes }: switches this device on, or changes what it gets.
+async function handlePushSubscribe(request, env, headers) {
+    const body = await readJson(request);
+    const sub = body && body.subscription, endpoint = sub && String(sub.endpoint || '');
+    const p256dh = sub && sub.keys && String(sub.keys.p256dh || ''), auth = sub && sub.keys && String(sub.keys.auth || '');
+    let host = '';
+    try { host = new URL(endpoint).protocol === 'https:' ? new URL(endpoint).host : ''; } catch (_) { /* not an address */ }
+    if (!host || endpoint.length > 1000 || !/^[A-Za-z0-9_-]{80,100}$/.test(p256dh) || !/^[A-Za-z0-9_-]{16,30}$/.test(auth)) {
+        return json({ error: 'Invalid subscription' }, 400, headers);
+    }
+    const db = env.ANALYTICS;
+    await ensurePushTables(db);
+    const count = Number((await db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions WHERE endpoint != ?').bind(endpoint).first())?.n) || 0;
+    if (count >= PUSH_DEVICES_MAX) return json({ error: `At most ${PUSH_DEVICES_MAX} devices` }, 409, headers);
+    const comments = body.comments !== false ? 1 : 0, likes = body.likes !== false ? 1 : 0;
+    await db.prepare(`
+        INSERT INTO push_subscriptions (endpoint, p256dh, auth, comments, likes, created_at) VALUES (?, ?, ?, ?, ?, ?)
+        ON CONFLICT(endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, comments = excluded.comments, likes = excluded.likes
+    `).bind(endpoint, p256dh, auth, comments, likes, Date.now()).run();
+    // Likes are counted from now on, not from before the first device.
+    await db.prepare("INSERT OR IGNORE INTO push_state (key, value) VALUES ('likes_at', ?)").bind(String(Date.now())).run();
+    return json({ device: { comments: !!comments, likes: !!likes } }, 200, headers);
+}
+
+async function handlePushUnsubscribe(request, env, headers) {
+    const body = await readJson(request);
+    await ensurePushTables(env.ANALYTICS);
+    await env.ANALYTICS.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(String(body?.endpoint || '')).run();
+    return json({ device: null }, 200, headers);
+}
+
+// { endpoint }: a test notification to that one device. Answers with the push service's status.
+async function handlePushTest(request, env, headers) {
+    const body = await readJson(request);
+    await ensurePushTables(env.ANALYTICS);
+    const device = await env.ANALYTICS.prepare('SELECT endpoint, p256dh, auth FROM push_subscriptions WHERE endpoint = ?').bind(String(body?.endpoint || '')).first();
+    if (!device) return json({ error: 'This device is not switched on' }, 404, headers);
+    const status = await sendPush(env, device, { title: 'Notifications are on', body: 'New comments and likes on ReelsFolio will show up here.', url: './analytics.html', tag: 'test' }, await vapidKeys(env));
+    return json({ status, ok: status >= 200 && status < 300 }, 200, headers);
 }
 
 // Every name given to a visitor: { labels: { visitorId: 'Recruiter at Stripe', ... } }.
@@ -623,7 +870,10 @@ function authorize(request, url, env) {
     return null;
 }
 
+// Once per database per worker instance: these statements cost a round trip each, and the events route runs this.
+const schemaReady = new WeakSet();
 async function ensureSchema(db) {
+    if (schemaReady.has(db)) return;
     await db.batch([
         db.prepare(`
             CREATE TABLE IF NOT EXISTS sessions (
@@ -656,8 +906,10 @@ async function ensureSchema(db) {
             )
         `),
         db.prepare('CREATE INDEX IF NOT EXISTS idx_events_session ON events(session_id)'),
-        db.prepare('CREATE INDEX IF NOT EXISTS idx_events_action ON events(action)'),
-        db.prepare('CREATE INDEX IF NOT EXISTS idx_events_ts ON events(ts)'),
+        // One index for the reports' "this action, since then" (each index costs a row written per event).
+        db.prepare('CREATE INDEX IF NOT EXISTS idx_events_action_ts ON events(action, ts)'),
+        db.prepare('DROP INDEX IF EXISTS idx_events_action'),
+        db.prepare('DROP INDEX IF EXISTS idx_events_ts'),
         db.prepare('CREATE INDEX IF NOT EXISTS idx_sessions_started ON sessions(started_at)'),
         db.prepare(`
             CREATE TABLE IF NOT EXISTS likes (
@@ -686,6 +938,7 @@ async function ensureSchema(db) {
         try { await db.prepare(`ALTER TABLE sessions ADD COLUMN ${column} TEXT`).run(); } catch (_) { /* already there */ }
     }
     await db.prepare('CREATE INDEX IF NOT EXISTS idx_sessions_visitor ON sessions(visitor_id)').run();
+    schemaReady.add(db);
 }
 
 function parseUserAgent(ua) {
@@ -841,13 +1094,20 @@ async function handleEvent(request, env, headers) {
                 sessionId
             ));
         } else {
+            // Only when the visit has moved on ten seconds or more, or gains its visitor id or place: actions come
+            // in bursts, and a row written for each would spend the free plan's daily writes. A visit's end is so
+            // kept to within ten seconds.
             statements.push(env.ANALYTICS.prepare(`
                 UPDATE sessions SET
-                    ended_at = ?,
+                    ended_at = MAX(COALESCE(ended_at, 0), ?),
                     visitor_id = COALESCE(NULLIF(visitor_id, ''), ?),
                     country = COALESCE(country, ?), region = COALESCE(region, ?), city = COALESCE(city, ?)
-                WHERE id = ?
-            `).bind(ts, visitorId || null, place.country, place.region, place.city, sessionId));
+                WHERE id = ? AND (
+                    COALESCE(ended_at, 0) <= ? - 10000
+                    OR (COALESCE(visitor_id, '') = '' AND ? IS NOT NULL)
+                    OR (country IS NULL AND ? IS NOT NULL)
+                )
+            `).bind(ts, visitorId || null, place.country, place.region, place.city, sessionId, ts, visitorId || null, place.country));
         }
     }
 
