@@ -3992,8 +3992,18 @@
         // State
         let videosData = null;
         let isMuted = true;
-        let playbackVolume = 1;
-        let lastAudibleVolume = 1;
+        // The level a visitor last chose is kept in their browser and used on their next visit. Every visit still
+        // starts muted (browsers only play videos on their own when muted); this is the level an unmute brings.
+        const VOLUME_KEY = 'reelfolio.volume';
+        const savedVolume = (() => {
+            try {
+                const value = Number(localStorage.getItem(VOLUME_KEY));
+                return value >= 0.05 && value <= 1 ? value : 1;
+            } catch { return 1; }
+        })();
+        let playbackVolume = savedVolume;
+        let lastAudibleVolume = savedVolume;
+        let soundFade = 0;
         let userManuallyMuted = false; // True when user explicitly clicked mute button
         let isWarping = false; // Flag to prevent BG updates during warp
         let isPlaying = false;
@@ -5236,6 +5246,7 @@
             updateMuteUI();
             hideMuteIndicator();
             playVideo(videoId);
+            fadeInSound(document.getElementById(videoId));
             syncMutePulse();
         }
 
@@ -5838,8 +5849,13 @@
         syncMobileImmersiveMode();
 
         function setPlaybackVolume(value) {
+            cancelAnimationFrame(soundFade);
             playbackVolume = Math.max(0, Math.min(1, Number(value) || 0));
-            if (playbackVolume > 0) lastAudibleVolume = playbackVolume;
+            if (playbackVolume > 0) {
+                lastAudibleVolume = playbackVolume;
+                // Taken down to nothing is muting, not a level to come back to.
+                try { localStorage.setItem(VOLUME_KEY, String(Math.round(playbackVolume * 100) / 100)); } catch {}
+            }
             isMuted = playbackVolume === 0;
             userManuallyMuted = isMuted;
             document.querySelectorAll('video').forEach(video => {
@@ -5850,14 +5866,35 @@
             if (isMuted) showMuteIndicator(); else hideMuteIndicator();
         }
 
+        // Sound comes in over a quarter of a second rather than at once, so unmuting never lands as a jolt.
+        // (iPhones fix a video's volume at full, so there it simply starts.)
+        function fadeInSound(video) {
+            cancelAnimationFrame(soundFade);
+            if (!video) return;
+            const target = playbackVolume, start = performance.now(), FADE_MS = 250;
+            video.volume = 0;
+            video.muted = false;
+            const step = now => {
+                if (isMuted || video.muted) { video.volume = playbackVolume; return; }
+                const t = Math.min(1, (now - start) / FADE_MS);
+                video.volume = target * t * t;
+                if (t < 1) soundFade = requestAnimationFrame(step);
+            };
+            soundFade = requestAnimationFrame(step);
+        }
+
         function toggleSound() {
             isMuted = !isMuted;
             userManuallyMuted = isMuted;
+            if (isMuted) cancelAnimationFrame(soundFade);
             updateMuteUI();
 
             if (currentVideoId) {
                 const video = document.getElementById(currentVideoId);
-                if (video) video.muted = isMuted;
+                if (video) {
+                    if (isMuted) video.muted = true;
+                    else fadeInSound(video);
+                }
             }
 
             if (!isMuted) {
@@ -5873,10 +5910,7 @@
             if (!isMuted) return;
             isMuted = false;
             updateMuteUI();
-            if (currentVideoId) {
-                const video = document.getElementById(currentVideoId);
-                if (video) video.muted = false;
-            }
+            if (currentVideoId) fadeInSound(document.getElementById(currentVideoId));
             hideMuteIndicator();
             syncMutePulse();
         }
