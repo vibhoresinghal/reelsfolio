@@ -220,7 +220,7 @@ body.desktop-immersive-mode :is(.video-section, .landing-section).active .vc-doc
 /* With comments, the button grows as the like button above it does. The two must read as a pair, so every value
    here is the like button's (.like-btn and .like-count in index.html): change them together. */
 .nav-arrow-btn.vc-comments-btn { position: relative; flex-direction: column; gap: 0; overflow: hidden; border-radius: 24px;
-    transition: height 0.3s ease, background-color 0.2s ease, border-color 0.2s ease; }
+    transition: height 0.3s ease, background 0.22s ease, transform 0.22s ease, box-shadow 0.22s ease, opacity 0.22s ease, border-color 0.2s ease; }
 .nav-arrow-btn.vc-comments-btn > svg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
     width: 24px; height: 24px; flex-shrink: 0; stroke: #fff; stroke-width: 1.5; transition: all 0.3s ease; }
 .nav-arrow-btn.vc-comments-btn.has-count { height: 68px; }
