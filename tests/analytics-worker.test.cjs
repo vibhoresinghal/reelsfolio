@@ -34,6 +34,9 @@ function worker() {
         ['old-local','v8',10,'https://localhost/','']
     ];
     const sessions=records.map(([id,visitor_id,days,landing_path,referrer])=>({id,visitor_id,started_at:now-days*day,ended_at:now-days*day+10000,landing_path,referrer,device:'desktop',load_ms:id.includes('local')?5000:100}));
+    // Places: public-a was placed by Cloudflare; public-b came before places were kept and has only its time zone.
+    Object.assign(sessions.find(r=>r.id==='public-a'),{country:'IN',city:'Bengaluru',timezone:'Asia/Kolkata'});
+    Object.assign(sessions.find(r=>r.id==='public-b'),{timezone:'Europe/Berlin'});
     const events=sessions.flatMap(s=>['video_view','video_heartbeat','outbound_click'].map((action,i)=>({session_id:s.id,ts:s.started_at+1000+i,action,payload:JSON.stringify(action==='outbound_click'?{label:'Email'}:{videoId:'t1v1',seconds:['local','loopback','referrer','old-local'].includes(s.id)?100:10})})));
     events.push(...[
         ['public-a',100,'t1v1',true],['public-a',200,'t1v1',false],['public-a',300,'t1v2',true],
@@ -141,4 +144,11 @@ test('the funnel counts visits that watched, liked, commented, opened a case stu
     assert.equal(all.read,3);
     // The local visit's comment counts only when test visits are included; the author's never does.
     assert.equal(all.commented,2);
+});
+
+test('places group visits by country, and by time zone where no country was kept',async()=>{
+    const places=(await worker()('handleOverview','excludeLocal=1')).places;
+    assert.deepEqual(places.find(p=>p.country==='IN'),{country:'IN',timezone:null,visits:1});
+    assert.deepEqual(places.find(p=>p.timezone==='Europe/Berlin'),{country:null,timezone:'Europe/Berlin',visits:1});
+    assert.equal(places.reduce((n,p)=>n+p.visits,0),5,'every visit in the period is counted once');
 });

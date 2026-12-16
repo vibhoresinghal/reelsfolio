@@ -76,10 +76,21 @@ Keep these when changing the page:
   comment (table `comment_likes`; 40 a minute, 400 a day and 10 on one comment per address), and `/comments/all` carries
   the counts. Which ones this visitor liked is only in their browser (localStorage `reelfolio.comments.likes`).
 - The dashboard's Comments tab lists them all and can hide or show one (`/analytics/comments`, token needed).
+  Each carries its like count; the tab can order them by most liked, and the Overview's Comments figure shows the total.
 - A visitor who signed a visible comment goes by that name in the dashboard (their latest), instead of
   "Visitor 12", and can be searched by it. Comments carry the same analytics visitor id as the visits.
 - To try it against a worker running on this machine, set localStorage `reelfolio.worker` to its address on
   the local page; the comments script and the dashboard both use it there, and nowhere else.
+
+## Where visitors are
+
+- Each visit keeps the country (two letters), region and city Cloudflare reports for the visitor's address
+  (`placeOf` in `cloudflare-worker.js`; columns `country`, `region`, `city` in `sessions`). The address itself is
+  never kept. Unknown and Tor come through as no country.
+- Visits from before 16 Dec 2026 have only the browser's time zone; the dashboard reads a country from it
+  (`TZ_COUNTRY` in `analytics-dashboard.js`), never a city.
+- The dashboard shows the place on visitor rows and in the visitor panel, and Sources lists visits by country;
+  a country opens Visitors filtered to it (`place=` in the address).
 
 ## Checks
 

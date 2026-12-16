@@ -359,3 +359,22 @@ test('site comments leave out the author, deleted ones and other periods',()=>{
     assert.equal(app.run("siteComments(previousStart(),periodStart()).length"),1);
     assert.equal(app.run("commentsChange()"),100);
 });
+test('places read the country Cloudflare kept, else the time zone, and group the rest as unknown',()=>{
+    const app=dashboard();
+    assert.equal(app.run("placeLabel({country:'IN',city:'Bengaluru',timezone:'Asia/Kolkata'})"),'Bengaluru, India');
+    assert.equal(app.run("placeLabel({timezone:'Europe/Berlin'})"),'Germany','no city from a time zone');
+    assert.equal(app.run("placeLabel({timezone:'Mars/Olympus'})"),'');
+    const result=JSON.parse(app.run(`JSON.stringify(placeRows([{country:'IN',visits:3},{timezone:'Asia/Kolkata',visits:2},{timezone:'Europe/London',visits:1},{timezone:'Mars/Olympus',visits:4},{visits:1}]))`));
+    assert.deepEqual(result.rows.map(r=>[r.name,r.n]),[['India',5],['United Kingdom',1]]);
+    assert.equal(result.unknown,5);
+    assert.equal(result.total,11);
+    assert.equal(app.run("flag('IN')"),'🇮🇳');
+});
+test('comments can be ordered by likes, newest first among equals',()=>{
+    const app=dashboard();
+    app.run(`$('commentSort').value='liked';`);
+    const order=JSON.parse(app.run(`JSON.stringify(orderComments([{id:1,time:1,likes:0},{id:2,time:2,likes:3},{id:3,time:3,likes:3},{id:4,time:4}]).map(c=>c.id))`));
+    assert.deepEqual(order,[3,2,4,1]);
+    assert.match(app.run("commentLikes({likes:2})"),/2<span class="sr-only"> likes/);
+    assert.equal(app.run("commentLikes({likes:0})"),'');
+});

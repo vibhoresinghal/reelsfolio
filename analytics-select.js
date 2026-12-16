@@ -26,7 +26,8 @@
     const config = {
         deviceFilter: {label:'Device', icon:'screens', options:{'':'screens',phone:'phone',desktop:'desktop',tablet:'tablet'}},
         visitType: {label:'Visitor type', icon:'people', options:{'':'people',returning:'return',active:'clock'}},
-        projectSort: {label:'Sort projects by', icon:'sort', options:{website:'sort',likes:'heart',seconds:'clock',views:'play',average:'clock'}},
+        projectSort: {label:'Sort projects by', icon:'sort', options:{website:'sort',likes:'heart',seconds:'clock',views:'play',average:'clock',comments:'comment'}},
+        commentSort: {label:'Order comments', icon:'sort', options:{'':'clock',liked:'heart'}},
         guestSession: {label:'Choose a visit', icon:'clock', options:{}},
         commentProject: {label:'Project', icon:'projects', options:{}}
     };

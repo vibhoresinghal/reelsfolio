@@ -212,3 +212,34 @@ html .overview-story { padding: 4px 2px 6px !important; border: 0 !important; ba
 /* The first figure used to be the large one; it now matches the rest. */
 #dashboardContent .kpis .metric:first-child .metric-value { margin-top: 9px !important; }
 #dashboardContent .kpis .metric:first-child .metric-label { margin: 0 !important; }
+
+/* A comment's likes: a small heart and its count after the time, quiet like the time itself. */
+.comment-likes { display: inline-flex; align-items: center; gap: 3px; color: var(--muted); white-space: nowrap; }
+.comment-likes .ui-icon { width: 12px; height: 12px; }
+.guest-comments li span .comment-dot { margin: 0 4px; }
+
+/* Where they are: a flag for each country. The summing rows (more countries, unknown) open nothing but keep the
+   arrow's column, so every count in the list ends at the same edge. */
+.place-flag { font-size: 18px; line-height: 1; }
+#dashboardContent #places .bar-row.is-static { grid-template-columns: 28px minmax(0, 1fr) 14px !important; }
+.visit-place { color: inherit; }
+/* Phones drop a visitor row's details line, so the place stays beside the name, short: the city, else the country. */
+.visit-place-short { display: none; }
+@media (max-width: 800px), (max-width: 1000px) and (hover: none) and (pointer: coarse) {
+    .visit-line-title .visit-place-short { display: inline; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 12px; font-weight: 400; }
+}
+/* The comment tools: search, project, order and Select in one row; on phones search above, the other three below. */
+#view-comments .comment-tools { grid-template-columns: minmax(0, 1fr) auto auto auto !important; }
+@media (max-width: 800px), (max-width: 1000px) and (hover: none) and (pointer: coarse) {
+    #view-comments .comment-tools { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto !important; }
+    #view-comments .comment-tools .search-field { grid-column: 1 / -1; }
+}
+@media (max-width: 800px), (max-width: 1000px) and (hover: none) and (pointer: coarse) {
+    /* Select keeps only its tick on phones, so the project and order menus get the width to show their words. */
+    #view-comments #selectComments { width: 44px; padding: 0; justify-content: center; }
+    #view-comments #selectComments .button-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
+/* Comment likes beside the Comments figure. */
+#dashboardContent .metric-value .metric-aside { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; vertical-align: middle;
+    font: 500 13px/1 var(--sans, Inter, system-ui, sans-serif); letter-spacing: 0; color: var(--muted); }
+#dashboardContent .metric-value .metric-aside .ui-icon { width: 13px; height: 13px; }

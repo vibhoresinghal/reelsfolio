@@ -370,14 +370,15 @@ async function handleCommentList(url, env, headers) {
     const result = await env.ANALYTICS.prepare(`
         SELECT id, video_id AS videoId, text, name, visitor_id AS visitorId, avatar_seed, created_at AS time, status,
             (ip_hash = 'author') AS author,
+            (SELECT COUNT(*) FROM comment_likes l WHERE l.comment_id = comments.id) AS likes,
             (SELECT b.id FROM comment_blocks b WHERE b.ip_hash = comments.ip_hash
                 OR (b.visitor_id IS NOT NULL AND b.visitor_id = comments.visitor_id) LIMIT 1) AS blockId
         FROM comments ${after ? 'WHERE created_at < ?1 OR (created_at = ?1 AND id < ?2)' : ''}
         ORDER BY created_at DESC, id DESC LIMIT ${limit + 1}
     `).bind(...(after ? [beforeTime, beforeId] : [])).all();
     const rows = result.results || [];
-    const comments = rows.slice(0, limit).map(({ avatar_seed: seed, author, blockId, ...row }) =>
-        ({ ...row, guest: guestNumber(seed || String(row.id)), ...(author ? { author: true } : {}), ...(blockId && !author ? { blockId } : {}) }));
+    const comments = rows.slice(0, limit).map(({ avatar_seed: seed, author, blockId, likes, ...row }) =>
+        ({ ...row, likes: Number(likes) || 0, guest: guestNumber(seed || String(row.id)), ...(author ? { author: true } : {}), ...(blockId && !author ? { blockId } : {}) }));
     const last = comments[comments.length - 1];
     return json({ comments, next: rows.length > limit && last ? `${last.time}:${last.id}` : null }, 200, headers);
 }
@@ -637,6 +638,11 @@ async function ensureSchema(db) {
     } catch (_) {
         /* column already exists */
     }
+    // Where a visit came from, as Cloudflare places the visitor's address: country (two letters), region and city.
+    // Only these names are kept, never the address itself.
+    for (const column of ['country', 'region', 'city']) {
+        try { await db.prepare(`ALTER TABLE sessions ADD COLUMN ${column} TEXT`).run(); } catch (_) { /* already there */ }
+    }
     await db.prepare('CREATE INDEX IF NOT EXISTS idx_sessions_visitor ON sessions(visitor_id)').run();
 }
 
@@ -666,6 +672,12 @@ function parseUserAgent(ua) {
     return { device, os, browser };
 }
 
+// The visitor's place as Cloudflare reports it. 'XX' means unknown and 'T1' means Tor, so neither is a country.
+function placeOf(request) {
+    const cf = request.cf || {};
+    const country = /^[A-Z]{2}$/.test(String(cf.country || '')) && !['XX', 'T1'].includes(cf.country) ? cf.country : null;
+    return { country, region: cleanText(cf.region, 80) || null, city: cleanText(cf.city, 80) || null };
+}
 function cleanText(value, max = 180) {
     if (typeof value !== 'string') return '';
     return value.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, max);
@@ -717,6 +729,7 @@ async function handleEvent(request, env, headers) {
     const sessionMeta = body.session && typeof body.session === 'object' ? body.session : {};
     const payload = buildPayload(body);
     const visitorId = sessionIdOk(body.visitorId) ? body.visitorId : '';
+    const place = placeOf(request);
     const existing = await env.ANALYTICS
         .prepare('SELECT id FROM sessions WHERE id = ?')
         .bind(sessionId)
@@ -728,8 +741,9 @@ async function handleEvent(request, env, headers) {
         statements.push(env.ANALYTICS.prepare(`
             INSERT INTO sessions (
                 id, started_at, ended_at, referrer, landing_path, device, os, browser,
-                viewport, connection, language, timezone, reduced_motion, ttfb_ms, fcp_ms, load_ms, visitor_id
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                viewport, connection, language, timezone, reduced_motion, ttfb_ms, fcp_ms, load_ms, visitor_id,
+                country, region, city
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).bind(
             sessionId,
             ts,
@@ -747,7 +761,8 @@ async function handleEvent(request, env, headers) {
             cleanInt(sessionMeta.ttfbMs, 0, 120000),
             cleanInt(sessionMeta.fcpMs, 0, 120000),
             cleanInt(sessionMeta.loadMs, 0, 180000),
-            visitorId || null
+            visitorId || null,
+            place.country, place.region, place.city
         ));
     } else {
         if (action === 'session_start') {
@@ -764,7 +779,8 @@ async function handleEvent(request, env, headers) {
                     ttfb_ms = COALESCE(?, ttfb_ms),
                     fcp_ms = COALESCE(?, fcp_ms),
                     load_ms = COALESCE(?, load_ms),
-                    visitor_id = COALESCE(NULLIF(visitor_id, ''), ?)
+                    visitor_id = COALESCE(NULLIF(visitor_id, ''), ?),
+                    country = COALESCE(country, ?), region = COALESCE(region, ?), city = COALESCE(city, ?)
                 WHERE id = ?
             `).bind(
                 ts,
@@ -779,15 +795,17 @@ async function handleEvent(request, env, headers) {
                 cleanInt(sessionMeta.fcpMs, 0, 120000),
                 cleanInt(sessionMeta.loadMs, 0, 180000),
                 visitorId || null,
+                place.country, place.region, place.city,
                 sessionId
             ));
         } else {
             statements.push(env.ANALYTICS.prepare(`
                 UPDATE sessions SET
                     ended_at = ?,
-                    visitor_id = COALESCE(NULLIF(visitor_id, ''), ?)
+                    visitor_id = COALESCE(NULLIF(visitor_id, ''), ?),
+                    country = COALESCE(country, ?), region = COALESCE(region, ?), city = COALESCE(city, ?)
                 WHERE id = ?
-            `).bind(ts, visitorId || null, sessionId));
+            `).bind(ts, visitorId || null, place.country, place.region, place.city, sessionId));
         }
     }
 
@@ -918,6 +936,7 @@ async function handleOverview(url, env, headers) {
         funnel,
         commented,
         prevLikes,
+        places,
     ] = await env.ANALYTICS.batch([
         prepare('SELECT COUNT(*) AS n FROM sessions WHERE started_at >= ?').bind(since),
         prepare(`
@@ -1055,6 +1074,13 @@ async function handleOverview(url, env, headers) {
             WHERE ts >= ? AND ts < ? AND action = 'like_toggle' AND json_extract(payload, '$.liked') = 1
                 AND json_extract(payload, '$.videoId') IS NOT NULL
         `).bind(prevSince, prevUntil),
+        // Where visits came from. Visits from before places were kept carry only their time zone; the dashboard
+        // reads a country from that.
+        prepare(`
+            SELECT country, CASE WHEN COALESCE(country, '') = '' THEN timezone END AS timezone, COUNT(*) AS visits
+            FROM sessions WHERE started_at >= ?
+            GROUP BY 1, 2 ORDER BY visits DESC LIMIT 200
+        `).bind(since),
     ]);
 
     const watchRows = watch.results || [];
@@ -1101,6 +1127,7 @@ async function handleOverview(url, env, headers) {
             .map(([label, n]) => ({ label, n }))
             .sort((a, b) => b.n - a.n),
         outbound: outboundRows,
+        places: (places.results || []).map(row => ({ country: row.country || null, timezone: row.timezone || null, visits: Number(row.visits) || 0 })),
         funnel: {
             visits: visits.results[0]?.n || 0,
             watched: Number(funnel.results[0]?.watched) || 0,
@@ -1282,6 +1309,10 @@ async function handleSessionList(url, env, headers) {
             s.referrer,
             s.landing_path,
             s.visitor_id,
+            s.timezone,
+            s.country,
+            s.region,
+            s.city,
             s.ttfb_ms,
             s.fcp_ms,
             s.load_ms,

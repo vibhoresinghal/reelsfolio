@@ -18,7 +18,10 @@ CREATE TABLE IF NOT EXISTS sessions (
   ttfb_ms INTEGER,
   fcp_ms INTEGER,
   load_ms INTEGER,
-  visitor_id TEXT
+  visitor_id TEXT,
+  country TEXT,
+  region TEXT,
+  city TEXT
 );
 
 CREATE TABLE IF NOT EXISTS events (

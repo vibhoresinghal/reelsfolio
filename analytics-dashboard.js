@@ -65,7 +65,7 @@ let boardController, detailController, selectedId = '', lastUpdated = 0;
 let chartDays = [], returnFocus = null, previousDaily = null;
 let loadedRange = '7d', excludeLocal = true, loadedExcludeLocal = true;
 let guestVisible = PAGE, selectedSessionId = '';
-let currentView = 'overview', projectFilter = '', sourceFilter = '', drawerKeys = [];
+let currentView = 'overview', projectFilter = '', sourceFilter = '', placeFilter = '', drawerKeys = [];
 const viewMeta = {
     overview: ['Overview', 'The story behind your portfolio.'],
     projects: ['Projects', 'Understand which work earns attention, and how much.'],
@@ -255,8 +255,9 @@ function commentBadge(visitorId) {
 }
 function visitorRow(group, visits) {
         const s=visits[0] || group.latest, count=group.visits.length;
+        const visitPlace=countryOf(s) ? s : guestPlace(group.visits) || {}, place=placeLabel(visitPlace);
         const source=sourceLabel(s.referrer,s.landing_path), device=[s.os||s.device,s.browser].filter(Boolean).join(' / ')||'Device not reported';
-        return `<button class="visit-card visit-line" data-session="${esc(group.key)}" aria-haspopup="dialog">${browserBadge(s.browser,s.os)}<span class="visit-line-main"><span class="visit-top"><span class="visit-line-title"><strong>${esc(guestName(group))}</strong><span class="visit-meta">${esc(source)} · ${esc(device)}</span>${activeGuestBadge(group)}</span><time class="visit-when numeric" title="${esc(stamp(s.started_at))}">${esc(shortWhen(s.started_at))}</time></span><span class="visit-bottom"><span class="visit-line-watched"><span class="visit-line-text">${esc(watchedList(visits))}</span>${visitorLikes(visits)}${commentBadge(group.key)}</span>${count>1?`<span class="visit-count numeric" title="${number(count)} visits">${icon('repeat')}${number(count)}<span class="sr-only"> visits</span></span>`:''}</span></span><span class="arrow">${icon('chevron-right')}</span></button>`;
+        return `<button class="visit-card visit-line" data-session="${esc(group.key)}" aria-haspopup="dialog">${browserBadge(s.browser,s.os)}<span class="visit-line-main"><span class="visit-top"><span class="visit-line-title"><strong>${esc(guestName(group))}</strong>${place ? `<span class="visit-place-short" title="${esc(place)}">${esc(visitPlace.city || countryName(countryOf(visitPlace)))}</span>` : ''}<span class="visit-meta">${place ? `<span class="visit-place" title="${esc(place)}${visitPlace.country ? '' : ' (from the time zone)'}">${esc(place)}</span> · ` : ''}${esc(source)} · ${esc(device)}</span>${activeGuestBadge(group)}</span><time class="visit-when numeric" title="${esc(stamp(s.started_at))}">${esc(shortWhen(s.started_at))}</time></span><span class="visit-bottom"><span class="visit-line-watched"><span class="visit-line-text">${esc(watchedList(visits))}</span>${visitorLikes(visits)}${commentBadge(group.key)}</span>${count>1?`<span class="visit-count numeric" title="${number(count)} visits">${icon('repeat')}${number(count)}<span class="sr-only"> visits</span></span>`:''}</span></span><span class="arrow">${icon('chevron-right')}</span></button>`;
 }
 // Compact time for list rows: the time today, the weekday this week, else the date.
 function shortWhen(ts) {
@@ -338,6 +339,26 @@ function funnelSteps(funnel) {
         {label:'Clicked resume or contact', icon:'pointer', n:Number(funnel?.reached) || 0}
     ].map(step => ({...step, share: visits ? Math.min(100, step.n / visits * 100) : 0}));
 }
+// Visits by country: Cloudflare's country where it was kept, else the one the time zone names. The rest are unknown.
+function placeRows(places) {
+    const byCountry = new Map(); let unknown = 0;
+    for (const row of places || []) {
+        const code = row.country || TZ_COUNTRY[row.timezone] || '', n = Number(row.visits) || 0;
+        if (code) byCountry.set(code, (byCountry.get(code) || 0) + n); else unknown += n;
+    }
+    const rows = [...byCountry].map(([code, n]) => ({code, name: countryName(code), n})).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+    return {rows, unknown, total: rows.reduce((sum, r) => sum + r.n, 0) + unknown};
+}
+function renderPlaces(places) {
+    const card = $('placesCard'); if (!card) return;
+    const {rows, unknown, total} = placeRows(places);
+    card.hidden = !Array.isArray(places);
+    const shown = rows.slice(0, 8), more = rows.slice(8).reduce((sum, r) => sum + r.n, 0);
+    const row = r => shareRow({tag:'button', attrs:`data-place="${esc(r.name)}" aria-label="View visitors from ${esc(r.name)}"`, mark:`<span class="place-flag" aria-hidden="true">${flag(r.code)}</span>`, label:r.name, count:number(r.n), unit:r.n===1?'visit':'visits', unitIcon:'enter', share:total?r.n/total*100:0, drill:true});
+    const rest = [[more, `${number(rows.length - 8)} more ${rows.length - 8 === 1 ? 'country' : 'countries'}`], [unknown, 'Unknown']].filter(([n]) => n)
+        .map(([n, label]) => shareRow({mark:icon('globe'), label, count:number(n), unit:n===1?'visit':'visits', unitIcon:'enter', share:total?n/total*100:0}));
+    $('places').innerHTML = total ? shown.map(row).join('') + rest.join('') : '<p class="empty">No visits in this period</p>';
+}
 function renderFunnel(funnel) {
     const steps = funnelSteps(funnel);
     $('funnelCard').hidden = !funnel;
@@ -368,7 +389,7 @@ function renderLatestComments() {
     const card = $('latestCommentsCard'); if (!card) return;
     const latest = (comments || []).filter(c => !c.author && c.status !== 'hidden').slice(0, 3);
     card.hidden = !latest.length;
-    $('latestComments').innerHTML = latest.map(c => `<button class="preview-row latest-comment" data-open-person="${esc(commenterKey(c))}">${commenterMark(c)}<span class="latest-comment-main"><span class="comment-head"><strong>${esc(commenterLabel(c))}</strong><span class="comment-dot" aria-hidden="true">·</span>${esc(PROJECT_SHORT[canonicalClip(c.videoId)] || clipName(c.videoId))}<span class="comment-dot" aria-hidden="true">·</span><time title="${esc(stamp(c.time))}">${esc(shortWhen(c.time))}</time></span><span class="latest-comment-text">${esc(c.text)}</span></span><span class="arrow">${icon('chevron-right')}</span></button>`).join('');
+    $('latestComments').innerHTML = latest.map(c => `<button class="preview-row latest-comment" data-open-person="${esc(commenterKey(c))}">${commenterMark(c)}<span class="latest-comment-main"><span class="comment-head"><strong>${esc(commenterLabel(c))}</strong><span class="comment-dot" aria-hidden="true">·</span>${esc(PROJECT_SHORT[canonicalClip(c.videoId)] || clipName(c.videoId))}<span class="comment-dot" aria-hidden="true">·</span><time title="${esc(stamp(c.time))}">${esc(shortWhen(c.time))}</time>${commentLikes(c)}</span><span class="latest-comment-text">${esc(c.text)}</span></span><span class="arrow">${icon('chevron-right')}</span></button>`).join('');
 }
 function openCommentsFor(key) {
     commentPerson = key; commentTab = 'visible'; resetCommentPaging();
@@ -377,6 +398,15 @@ function openCommentsFor(key) {
 function likesInPeriod() {
     if (range === 'all') return totalLikes === null ? null : Object.values(totalLikes).reduce((sum, n) => sum + (Number(n) || 0), 0);
     return Array.isArray(overview?.newLikes) ? overview.newLikes.reduce((sum, row) => sum + (Number(row.n) || 0), 0) : null;
+}
+// Beside the Comments figure: how many likes visitors gave those comments, small and quiet.
+function commentLikesAside() {
+    const n = comments ? siteComments().reduce((sum, c) => sum + (Number(c.likes) || 0), 0) : 0;
+    return n ? `<span class="metric-aside" title="${n === 1 ? '1 like' : `${number(n)} likes`} on these comments">${icon('heart')}${number(n)}<span class="sr-only"> ${n === 1 ? 'like' : 'likes'} on them</span></span>` : '';
+}
+function commentLikesCaption() {
+    const n = comments ? siteComments().reduce((sum, c) => sum + (Number(c.likes) || 0), 0) : 0;
+    return n ? `Visitors’ comments · ${number(n)} ${n === 1 ? 'like' : 'likes'} on them` : 'Visitors’ comments on the site';
 }
 function commentsChange() {
     const before = previousStart();
@@ -395,7 +425,7 @@ function renderOverview() {
         ['Watch time', esc(watchLabel(o.watchSeconds)), d.watch, 'Across reported projects', 'projects'],
         ['Watch per person', esc(watchLabel(o.visitors > 0 && present(o.watchSeconds) ? o.watchSeconds / o.visitors : null)), perPersonChange(d), 'Watch time divided by the people who visited', 'projects'],
         ['Likes', metricNumber(likesInPeriod()), d.likes, range === 'all' ? 'Likes on every project' : 'New likes on projects', 'projects:likes'],
-        ['Comments', comments ? number(siteComments().length) : '…', commentsChange(), 'Visitors’ comments on the site', 'comments'],
+        ['Comments', comments ? number(siteComments().length) + commentLikesAside() : '…', commentsChange(), commentLikesCaption(), 'comments'],
         ['Link clicks', metricNumber(o.outboundTotal), d.outbound, 'Resume, socials & project links', 'traffic']
     ];
     $('kpis').innerHTML = metrics.map(([label,value,change,caption,view]) => `<button class="metric" data-go="${view.split(':')[0]}"${view.includes(':') ? ` data-sort="${view.split(':')[1]}"` : ''} title="${esc(caption)}"><p class="metric-label">${label}</p><span class="metric-action">${icon('arrow-up-right')}</span><strong class="metric-value numeric">${value}</strong>${delta(change)}</button>`).join('');
@@ -410,6 +440,7 @@ function renderOverview() {
     // Same row as a source, without the drill-in chevron: clicks have no visitor filter.
     $('outbound').innerHTML = outboundRows.length ? outboundRows.sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0)).map(r=>shareRow({mark:channelIcon(r.label),label:r.label,count:metricNumber(r.n),unit:Number(r.n)===1?'click':'clicks',unitIcon:'pointer',share:clickTotal?r.n/clickTotal*100:0})).join('') : '<p class="empty">No link clicks in this period</p>';
     renderFunnel(o.funnel);
+    renderPlaces(o.places);
     renderCases(o.cases || []);
     const sources = groupedSources(o.sources || []).sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0));
     $('sources').innerHTML = sources.length ? sourceRows(sources) : '<p class="empty">No sources</p>';
@@ -525,7 +556,8 @@ function guestGroups() {
 function matchingVisits(group) {
     return group.visits.filter(s => (!$('deviceFilter').value || s.device === $('deviceFilter').value)
         && (!projectFilter || (s.path || []).some(id => canonicalClip(id) === projectFilter))
-        && (!sourceFilter || sourceLabel(s.referrer,s.landing_path) === sourceFilter));
+        && (!sourceFilter || sourceLabel(s.referrer,s.landing_path) === sourceFilter)
+        && (!placeFilter || countryName(countryOf(s)) === placeFilter));
 }
 function filteredGuests() {
     const type = $('visitType').value, query = $('visitorSearch').value.trim().toLowerCase();
@@ -536,10 +568,38 @@ function filteredGuests() {
         if (!matching.length || (type==='returning' && !returningGuest(group)) || (type==='active' && !guestIsActive(group))
             || (type==='watched' && !matching.some(s=>(s.path||[]).length)) || (type==='liked' && !likedProjects(matching).length)
             || (type==='commented' && !commentsBy(group.key).length)) return false;
-        const text = [guestName(group), ...matching.flatMap(s=>[s.device,s.os,s.browser,sourceLabel(s.referrer,s.landing_path),...(s.path||[]).map(clipName)])].join(' ').toLowerCase();
+        const text = [guestName(group), ...matching.flatMap(s=>[s.device,s.os,s.browser,sourceLabel(s.referrer,s.landing_path),placeLabel(s),s.region,...(s.path||[]).map(clipName)])].join(' ').toLowerCase();
         return !query || text.includes(query);
     });
 }
+
+// Where a visitor is. Visits since places were kept carry Cloudflare's country (two letters), region and city.
+// Older ones carry only the browser's time zone, which names a country but not a city.
+const TZ_COUNTRY = Object.fromEntries(Object.entries({
+    IN: 'Asia/Kolkata Asia/Calcutta', US: 'America/New_York America/Chicago America/Denver America/Los_Angeles America/Phoenix America/Anchorage America/Detroit America/Indiana/Indianapolis Pacific/Honolulu',
+    CA: 'America/Toronto America/Vancouver America/Edmonton America/Winnipeg America/Halifax America/Montreal America/Regina', GB: 'Europe/London', IE: 'Europe/Dublin',
+    DE: 'Europe/Berlin', FR: 'Europe/Paris', NL: 'Europe/Amsterdam', BE: 'Europe/Brussels', ES: 'Europe/Madrid Atlantic/Canary', PT: 'Europe/Lisbon', IT: 'Europe/Rome', CH: 'Europe/Zurich',
+    AT: 'Europe/Vienna', SE: 'Europe/Stockholm', NO: 'Europe/Oslo', DK: 'Europe/Copenhagen', FI: 'Europe/Helsinki', PL: 'Europe/Warsaw', CZ: 'Europe/Prague', HU: 'Europe/Budapest',
+    RO: 'Europe/Bucharest', GR: 'Europe/Athens', TR: 'Europe/Istanbul', UA: 'Europe/Kyiv Europe/Kiev', RU: 'Europe/Moscow', IL: 'Asia/Jerusalem Asia/Tel_Aviv',
+    AE: 'Asia/Dubai', SA: 'Asia/Riyadh', QA: 'Asia/Qatar', KW: 'Asia/Kuwait', BH: 'Asia/Bahrain', OM: 'Asia/Muscat', PK: 'Asia/Karachi', BD: 'Asia/Dhaka', LK: 'Asia/Colombo',
+    NP: 'Asia/Kathmandu Asia/Katmandu', SG: 'Asia/Singapore', MY: 'Asia/Kuala_Lumpur', ID: 'Asia/Jakarta', TH: 'Asia/Bangkok', VN: 'Asia/Ho_Chi_Minh Asia/Saigon', PH: 'Asia/Manila',
+    HK: 'Asia/Hong_Kong', CN: 'Asia/Shanghai', TW: 'Asia/Taipei', JP: 'Asia/Tokyo', KR: 'Asia/Seoul', AU: 'Australia/Sydney Australia/Melbourne Australia/Brisbane Australia/Perth Australia/Adelaide',
+    NZ: 'Pacific/Auckland', ZA: 'Africa/Johannesburg', NG: 'Africa/Lagos', KE: 'Africa/Nairobi', EG: 'Africa/Cairo', MA: 'Africa/Casablanca',
+    BR: 'America/Sao_Paulo', AR: 'America/Argentina/Buenos_Aires America/Buenos_Aires', MX: 'America/Mexico_City', CL: 'America/Santiago', CO: 'America/Bogota', PE: 'America/Lima'
+}).flatMap(([code, zones]) => zones.split(' ').map(zone => [zone, code])));
+const REGION_NAMES = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], {type: 'region'}) : null;
+function countryName(code) { try { return (code && REGION_NAMES?.of(code)) || code || ''; } catch { return code || ''; } }
+function countryOf(s) { return (s && (s.country || TZ_COUNTRY[s.timezone])) || ''; }
+// "Bengaluru, India", or just the country when there is no city.
+function placeLabel(s) {
+    const country = countryName(countryOf(s));
+    return s?.city && country ? `${s.city}, ${country}` : country;
+}
+function flag(code) {
+    return /^[A-Z]{2}$/.test(code || '') ? String.fromCodePoint(...[...code].map(ch => 0x1F1A5 + ch.charCodeAt(0))) : '';
+}
+// The latest visit that knows where it was, for a visitor seen across several.
+function guestPlace(visits) { return visits.find(v => countryOf(v)) || null; }
 
 const PROJECT_SHORT = {landing:'Introduction',t1v1:'PayZapp · Acquisition',t1v2:'PayZapp · Growth',t1v3:'Unicorn',t1v4:'Neo',t2v1:'HueRex',t3v1:'Veronica',t4v1:'Sakleshpur',t4v2:'Delhi',t4v3:'Ladakh'};
 const PROJECT_TONES = {landing:'sage',t1v1:'blue',t1v2:'purple',t1v3:'amber',t1v4:'blue',t2v1:'purple',t3v1:'rose',t4v1:'sage',t4v2:'amber',t4v3:'blue'};
@@ -588,10 +648,10 @@ function renderVisits() {
     $('clearSearch').hidden = !$('visitorSearch').value;
     const all = guestGroups(), guests = filteredGuests(), visible = guests.slice(0,guestVisible);
     renderVisitorTabs();
-    $('visitorColumnLabel').textContent = projectFilter || sourceFilter || $('deviceFilter').value ? 'Visitor / latest matching visit' : 'Visitor / last visit';
+    $('visitorColumnLabel').textContent = projectFilter || sourceFilter || placeFilter || $('deviceFilter').value ? 'Visitor / latest matching visit' : 'Visitor / last visit';
     $('visitCount').textContent = `${number(guests.length)} ${guests.length===1?'visitor':'visitors'}${guests.length!==all.length?' matched':''}`;
-    $('filterChips').innerHTML = [[projectFilter,'project',clipName(projectFilter)],[sourceFilter,'source',sourceFilter]].filter(([value])=>value).map(([,key,label])=>`<button class="filter-chip" data-clear="${key}" aria-label="Remove ${key} filter: ${esc(label)}">${esc(label)} ${icon('close')}</button>`).join('');
-    $('clearFilters').hidden = !projectFilter && !sourceFilter && !$('deviceFilter').value && !$('visitType').value && !$('visitorSearch').value;
+    $('filterChips').innerHTML = [[projectFilter,'project',clipName(projectFilter)],[sourceFilter,'source',sourceFilter],[placeFilter,'place',placeFilter]].filter(([value])=>value).map(([,key,label])=>`<button class="filter-chip" data-clear="${key}" aria-label="Remove ${key} filter: ${esc(label)}">${esc(label)} ${icon('close')}</button>`).join('');
+    $('clearFilters').hidden = !projectFilter && !sourceFilter && !placeFilter && !$('deviceFilter').value && !$('visitType').value && !$('visitorSearch').value;
     let day = '';
     $('visits').innerHTML = visible.length ? visible.map(group=>{ const visits = matchingVisits(group), label = dayLabel((visits[0] || group.latest).started_at); const head = label !== day ? `<h3 class="visit-day">${esc(label)}</h3>` : ''; day = label; return head + visitorRow(group, visits); }).join('') : `<div class="empty"><strong>${all.length?'No visitors match these filters':'No visits recorded yet'}</strong>${all.length?'<br><button class="soft-button" data-clear="all">Clear filters</button>':''}</div>`;
     $('loadMore').hidden = guestVisible>=guests.length;
@@ -700,7 +760,7 @@ function updateVisitorFilters() {
     guestVisible=PAGE; renderVisits(); writeRoute('replace');
 }
 function clearVisitorFilters() {
-    projectFilter='';sourceFilter='';$('deviceFilter').value='';$('visitType').value='';$('visitorSearch').value='';
+    projectFilter='';sourceFilter='';placeFilter='';$('deviceFilter').value='';$('visitType').value='';$('visitorSearch').value='';
 }
 function eventText(event) {
     const p=event.payload||{};
@@ -820,10 +880,10 @@ function guestOverview(group) {
     const visits = group.visits, first = visits[visits.length - 1];
     const projects = new Set(visits.flatMap(s => (s.path || []).map(canonicalClip)));
     const theirs = commentsBy(group.key);
-    const liked = likedProjects(visits);
+    const liked = likedProjects(visits), place = guestPlace(visits);
     const facts = [['Visits', number(visits.length)], ['First came', shortWhen(first.started_at)], ['Projects', number(projects.size)], ['Likes', number(liked.length)], ['Comments', number(theirs.length)]];
-    const list = theirs.slice(0, 3).map(c => `<li class="${c.status === 'hidden' ? 'is-deleted' : ''}"><p>${esc(c.text)}</p><span>${esc(PROJECT_SHORT[canonicalClip(c.videoId)] || clipName(c.videoId))} · ${esc(shortWhen(c.time))}${c.status === 'hidden' ? ' · Deleted' : ''}</span></li>`).join('');
-    return `<section class="guest-overview" aria-label="Across all their visits"><p class="eyebrow">${visits.length > 1 ? `Across ${number(visits.length)} visits` : 'Their visit'}</p><dl class="guest-facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd class="numeric">${esc(v)}</dd></div>`).join('')}</dl>${projects.size ? `<p class="guest-projects">${[...projects].map(id => `<span class="project-chip">${projectMark(id)}<span>${esc(PROJECT_SHORT[id] || clipName(id))}</span></span>`).join('')}</p>` : ''}${theirs.length ? `<div class="guest-comments"><div class="guest-comments-head"><h3>What they wrote</h3><button class="text-button" data-open-person="${esc(group.key)}">${theirs.length > 3 ? `All ${number(theirs.length)} in Comments` : 'Open in Comments'}</button></div><ul>${list}</ul></div>` : ''}</section>`;
+    const list = theirs.slice(0, 3).map(c => `<li class="${c.status === 'hidden' ? 'is-deleted' : ''}"><p>${esc(c.text)}</p><span>${esc(PROJECT_SHORT[canonicalClip(c.videoId)] || clipName(c.videoId))} · ${esc(shortWhen(c.time))}${c.status === 'hidden' ? ' · Deleted' : ''}${commentLikes(c)}</span></li>`).join('');
+    return `<section class="guest-overview" aria-label="Across all their visits"><p class="eyebrow">${visits.length > 1 ? `Across ${number(visits.length)} visits` : 'Their visit'}${place ? ` · <span class="guest-place" title="${esc(placeLabel(place))}${place.country ? '' : ' (from the time zone)'}">${esc(placeLabel(place))}</span>` : ''}</p><dl class="guest-facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd class="numeric">${esc(v)}</dd></div>`).join('')}</dl>${projects.size ? `<p class="guest-projects">${[...projects].map(id => `<span class="project-chip">${projectMark(id)}<span>${esc(PROJECT_SHORT[id] || clipName(id))}</span></span>`).join('')}</p>` : ''}${theirs.length ? `<div class="guest-comments"><div class="guest-comments-head"><h3>What they wrote</h3><button class="text-button" data-open-person="${esc(group.key)}">${theirs.length > 3 ? `All ${number(theirs.length)} in Comments` : 'Open in Comments'}</button></div><ul>${list}</ul></div>` : ''}</section>`;
 }
 function openGuest(id, mode='push') {
     const group=guestGroups().find(guest=>guest.key===id);
@@ -848,11 +908,11 @@ function dismissDetail() {
     if ($('visitDialog').open) { $('visitDialog').close(); document.body.classList.remove('detail-open'); if(returnFocus?.isConnected)returnFocus.focus({preventScroll:true}); }
 }
 function closeGuest() {if(history.state?.rfVisit)history.back();else dismissDetail();}
-function routeSnapshot() { return JSON.stringify([currentView,range,excludeLocal,projectFilter,sourceFilter,$('deviceFilter').value,$('visitType').value,$('visitorSearch').value,$('projectSort').value]); }
+function routeSnapshot() { return JSON.stringify([currentView,range,excludeLocal,projectFilter,sourceFilter,placeFilter,$('deviceFilter').value,$('visitType').value,$('visitorSearch').value,$('projectSort').value]); }
 function syncNavLinks() { document.querySelectorAll('[data-view]').forEach(link=>{const url=new URL(location.href);url.hash=link.dataset.view;link.href=url.href;}); }
 function writeRoute(mode='push') {
     const url=new URL(location.href);url.hash=currentView;
-    for(const [key,value] of Object.entries({range,excludeLocal:excludeLocal?'1':'0',device:$('deviceFilter').value,type:$('visitType').value,q:$('visitorSearch').value,project:projectFilter,source:sourceFilter,sort:$('projectSort').value})) {
+    for(const [key,value] of Object.entries({range,excludeLocal:excludeLocal?'1':'0',device:$('deviceFilter').value,type:$('visitType').value,q:$('visitorSearch').value,project:projectFilter,source:sourceFilter,place:placeFilter,sort:$('projectSort').value})) {
         if(value && !(key==='range'&&value==='7d') && !(key==='sort'&&value==='seconds'))url.searchParams.set(key,value);else url.searchParams.delete(key);
     }
     if(url.href!==location.href)history[mode==='replace'?'replaceState':'pushState']({},'',url);
@@ -865,7 +925,7 @@ function readRoute() {
     range=['today','7d','30d','all'].includes(p.get('range'))?p.get('range'):'7d';
     $('deviceFilter').value=['phone','desktop','tablet'].includes(p.get('device'))?p.get('device'):'';
     $('visitType').value=['watched','returning','liked','commented','active'].includes(p.get('type'))?p.get('type'):'';
-    $('visitorSearch').value=p.get('q')||'';projectFilter=p.get('project')||'';sourceFilter=p.get('source')?trafficLabel(p.get('source')):'';
+    $('visitorSearch').value=p.get('q')||'';projectFilter=p.get('project')||'';sourceFilter=p.get('source')?trafficLabel(p.get('source')):'';placeFilter=p.get('place')||'';
     $('projectSort').value=['website','seconds','views','average','likes','comments'].includes(p.get('sort'))?p.get('sort'):'seconds';
     window.AnalyticsSelect?.sync();
     setPeriod();setView(Object.hasOwn(viewMeta,url.hash.slice(1))?url.hash.slice(1):'overview',false,false);syncNavLinks();
@@ -945,7 +1005,11 @@ function matchingComments() {
         && (!commentPerson || commenterKey(c) === commentPerson)
         && (!query || [c.text, commenterLabel(c), clipName(c.videoId), PROJECT_SHORT[canonicalClip(c.videoId)] || ''].join(' ').toLowerCase().includes(query)));
 }
-function filteredComments() { return matchingComments().filter(c => tabOf(c) === commentTab); }
+// Newest first, or the most liked first (newest first among equals).
+function orderComments(list) {
+    return $('commentSort').value === 'liked' ? [...list].sort((a, b) => (Number(b.likes) || 0) - (Number(a.likes) || 0) || b.time - a.time || b.id - a.id) : list;
+}
+function filteredComments() { return orderComments(matchingComments().filter(c => tabOf(c) === commentTab)); }
 function syncCommentProjects() {
     const select = $('commentProject'), chosen = select.value;
     const ids = [...new Set((comments || []).map(c => canonicalClip(c.videoId)))]
@@ -953,13 +1017,18 @@ function syncCommentProjects() {
     const options = '<option value="">All projects</option>' + ids.map(id => `<option value="${esc(id)}">${esc(clipName(id))}</option>`).join('');
     if (select.dataset.options !== options) { select.innerHTML = options; select.dataset.options = options; select.value = ids.includes(chosen) ? chosen : ''; window.AnalyticsSelect?.rebuild(select); }
 }
+// A comment's likes from visitors: a heart and the count, only when there are some.
+function commentLikes(c, dot = true) {
+    const n = Number(c.likes) || 0;
+    return n ? `${dot ? '<span class="comment-dot" aria-hidden="true">·</span>' : ''}<span class="comment-likes numeric" title="${n === 1 ? '1 like' : `${number(n)} likes`}">${icon('heart')}${number(n)}<span class="sr-only"> ${n === 1 ? 'like' : 'likes'}</span></span>` : '';
+}
 function commentRow(c) {
     const hidden = c.status === 'hidden', key = canonicalClip(c.videoId), id = Number(c.id), picked = pickedComments.has(id), who = commenterLabel(c);
     const time = new Date(Number(c.time));
     return `<article class="comment-row${picked ? ' is-picked' : ''}" data-row="${id}">
         <div class="comment-lead">${commenterMark(c)}<label class="comment-pick"><input type="checkbox" data-pick="${id}" ${picked ? 'checked' : ''}><span class="sr-only">Select the comment by ${esc(who)}</span></label></div>
         <div class="comment-main">
-            <p class="comment-head"><button class="comment-who" data-person="${esc(commenterKey(c))}" title="All comments by ${esc(who)}">${esc(who)}</button>${c.blockId ? '<span class="comment-flag">Blocked</span>' : ''}<span class="comment-dot" aria-hidden="true">·</span><button class="comment-project" data-comment-project="${esc(key)}" title="Only comments on ${esc(clipName(c.videoId))}">${esc(PROJECT_SHORT[key] || clipName(c.videoId))}</button><span class="comment-dot" aria-hidden="true">·</span><time class="numeric" datetime="${time.toISOString()}" title="${esc(stamp(c.time))}">${esc(time.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}))}</time></p>
+            <p class="comment-head"><button class="comment-who" data-person="${esc(commenterKey(c))}" title="All comments by ${esc(who)}">${esc(who)}</button>${c.blockId ? '<span class="comment-flag">Blocked</span>' : ''}<span class="comment-dot" aria-hidden="true">·</span><button class="comment-project" data-comment-project="${esc(key)}" title="Only comments on ${esc(clipName(c.videoId))}">${esc(PROJECT_SHORT[key] || clipName(c.videoId))}</button><span class="comment-dot" aria-hidden="true">·</span><time class="numeric" datetime="${time.toISOString()}" title="${esc(stamp(c.time))}">${esc(time.toLocaleTimeString('en-US', {hour: 'numeric', minute: '2-digit'}))}</time>${commentLikes(c)}</p>
             <p class="comment-text">${esc(c.text)}</p>
         </div>
         <div class="comment-actions">
@@ -1034,7 +1103,7 @@ function renderComments() {
     $('commentTabs').closest('.comments-browser').classList.toggle('is-blocked-tab', commentTab === 'blocked');
     renderPersonCard();
     if (commentTab === 'blocked') { renderTabs(matchingComments()); $('commentBar').hidden = true; $('moreComments').hidden = true; return renderBlocks(list); }
-    const matching = matchingComments(), counts = renderTabs(matching), shown = matching.filter(c => tabOf(c) === commentTab), filtering = commentFiltering();
+    const matching = matchingComments(), counts = renderTabs(matching), shown = orderComments(matching.filter(c => tabOf(c) === commentTab)), filtering = commentFiltering();
     const people = new Set(shown.map(commenterKey)).size;
     $('commentCount').textContent = shown.length && !commentPerson ? `${number(shown.length)} ${shown.length === 1 ? 'comment' : 'comments'}${commentTab !== 'mine' ? ` from ${number(people)} ${people === 1 ? 'person' : 'people'}` : ''}` : '';
     $('clearCommentFilters').hidden = !($('commentSearch').value.trim() || $('commentProject').value);
@@ -1048,8 +1117,10 @@ function renderComments() {
         return;
     }
     let html = '', day = '';
+    const byLikes = $('commentSort').value === 'liked';
+    if (byLikes) html = '<div class="comment-group">', day = 'all';
     for (const c of shown.slice(0, commentLimit)) {
-        const label = dayLabel(c.time);
+        const label = byLikes ? 'all' : dayLabel(c.time);
         if (label !== day) { html += `${day ? '</div>' : ''}<h3 class="comment-day">${esc(label)}</h3><div class="comment-group">`; day = label; }
         html += commentRow(c);
     }
@@ -1141,6 +1212,7 @@ function stopSelecting() { selecting = false; pickedComments.clear(); lastPicked
 let commentSearchTimer;
 $('commentSearch').oninput = () => { clearTimeout(commentSearchTimer); commentSearchTimer = setTimeout(() => { resetCommentPaging(); renderComments(); }, 120); };
 $('commentProject').onchange = () => { resetCommentPaging(); renderComments(); };
+$('commentSort').onchange = () => { resetCommentPaging(); renderComments(); };
 $('clearCommentSearch').onclick = () => { $('commentSearch').value = ''; resetCommentPaging(); renderComments(); $('commentSearch').focus(); };
 $('clearCommentFilters').onclick = clearCommentFilters;
 $('commentTabs').onclick = e => { const tab = e.target.closest('[data-tab]'); if (tab) setCommentTab(tab.dataset.tab); };
@@ -1231,11 +1303,11 @@ $('viewNav').onclick=e=>{const link=e.target.closest('[data-view]');if(!link||e.
 document.addEventListener('click',e=>{
     const toComments=e.target.closest('[data-project-comments],[data-open-person]');
     if(toComments){e.preventDefault();if(toComments.dataset.openPerson){if($('visitDialog').open)dismissDetail();openCommentsFor(toComments.dataset.openPerson);}else{commentPerson='';commentTab='visible';$('commentSearch').value='';$('commentProject').value=toComments.dataset.projectComments;resetCommentPaging();window.AnalyticsSelect?.sync();if(currentView==='comments')renderComments();else setView('comments');}return;}
-    const go=e.target.closest('[data-go]'),project=e.target.closest('[data-project]'),source=e.target.closest('[data-source]'),session=e.target.closest('[data-session]'),clear=e.target.closest('[data-clear]');
+    const go=e.target.closest('[data-go]'),project=e.target.closest('[data-project]'),source=e.target.closest('[data-source]'),place=e.target.closest('[data-place]'),session=e.target.closest('[data-session]'),clear=e.target.closest('[data-clear]');
     if(go){if(go.tagName==='A'&&(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey))return;e.preventDefault();if(go.dataset.sort){$('projectSort').value=go.dataset.sort;window.AnalyticsSelect?.sync();renderProjects();}setView(go.dataset.go,true);}
-    else if(project||source){clearVisitorFilters();projectFilter=project?.dataset.project||'';sourceFilter=source?.dataset.source||'';guestVisible=PAGE;renderVisits();setView('visits',true);}
+    else if(project||source||place){clearVisitorFilters();projectFilter=project?.dataset.project||'';sourceFilter=source?.dataset.source||'';placeFilter=place?.dataset.place||'';guestVisible=PAGE;renderVisits();setView('visits',true);}
     else if(session)openGuest(session.dataset.session);
-    else if(clear){if(clear.dataset.clear==='all')clearVisitorFilters();else if(clear.dataset.clear==='project')projectFilter='';else sourceFilter='';updateVisitorFilters();$('visitorSearch').focus();}
+    else if(clear){if(clear.dataset.clear==='all')clearVisitorFilters();else if(clear.dataset.clear==='project')projectFilter='';else if(clear.dataset.clear==='place')placeFilter='';else sourceFilter='';updateVisitorFilters();$('visitorSearch').focus();}
 });
 $('projectSort').onchange=()=>{renderProjects();writeRoute('replace');};
 $('deviceFilter').onchange=$('visitType').onchange=$('visitorSearch').oninput=updateVisitorFilters;

@@ -24,9 +24,11 @@ function worker(env = {}) {
     const context = vm.createContext({URL, URLSearchParams, Response, Request, Headers, Date, Math, console,
         crypto, TextEncoder, env: {ANALYTICS: database, ANALYTICS_TOKEN: 'secret', ...env}});
     vm.runInContext(fs.readFileSync(require.resolve('../cloudflare-worker.js'), 'utf8').replace('export default', 'var worker ='), context);
-    const call = async (method, path, body, headers = {}) => {
+    const call = async (method, path, body, headers = {}, cf) => {
         context.request = new Request('https://worker.test' + path, {method, headers: {'CF-Connecting-IP': '1.2.3.4', ...headers},
             body: body === undefined ? undefined : JSON.stringify(body)});
+        // Cloudflare's own reading of the visitor's address, which a plain Request lacks.
+        if (cf) Object.defineProperty(context.request, 'cf', {value: cf});
         const response = await vm.runInContext('worker.fetch(request, env)', context);
         return {status: response.status, body: await response.json(), cache: response.headers.get('Cache-Control'),
             at: Number(response.headers.get('X-Comments-At')), exposed: response.headers.get('Access-Control-Expose-Headers')};
@@ -272,4 +274,34 @@ test('one address cannot pile likes onto a comment, and a blocked person is not 
     const quiet = await like(w, id, 'visitor-hater1', true, '8.8.8.8');
     assert.equal(quiet.status, 200);
     assert.equal(quiet.body.likes, 9, 'their like is not kept');
+});
+
+test('the dashboard list carries each comment\'s likes, and none is zero', async () => {
+    const w = worker();
+    const {id} = (await post(w, {text: 'Liked'})).body.comment;
+    await post(w, {text: 'Not liked'});
+    await like(w, id, 'visitor-aaaaaa');
+    await like(w, id, 'visitor-bbbbbb');
+    const list = (await w.call('GET', '/analytics/comments', undefined, {Authorization: 'Bearer secret'})).body.comments;
+    assert.deepEqual(list.map(c => [c.text, c.likes]), [['Not liked', 0], ['Liked', 2]]);
+});
+
+test('a visit keeps the country, region and city Cloudflare reports, and nothing for unknown or Tor', async () => {
+    const w = worker();
+    const event = (sessionId, cf, action = 'session_start') => w.call('POST', '/events', {sessionId, action, visitorId: 'visitor-123456', session: {timezone: 'Asia/Kolkata'}}, {}, cf);
+    await event('session-aaaaaa', {country: 'IN', region: 'Karnataka', city: 'Bengaluru'});
+    await event('session-bbbbbb', {country: 'XX', city: ''});
+    await event('session-cccccc', {country: 'T1'});
+    await event('session-dddddd', undefined);
+    // A visit that began before places were kept picks one up from its next event.
+    await event('session-dddddd', {country: 'DE', region: 'Berlin', city: 'Berlin'}, 'video_view');
+    const rows = w.database.db.prepare('SELECT id, country, region, city FROM sessions ORDER BY id').all().map(r => ({...r}));
+    assert.deepEqual(rows, [
+        {id: 'session-aaaaaa', country: 'IN', region: 'Karnataka', city: 'Bengaluru'},
+        {id: 'session-bbbbbb', country: null, region: null, city: null},
+        {id: 'session-cccccc', country: null, region: null, city: null},
+        {id: 'session-dddddd', country: 'DE', region: 'Berlin', city: 'Berlin'},
+    ]);
+    const sessions = (await w.call('GET', '/analytics/sessions?range=all', undefined, {Authorization: 'Bearer secret'})).body.sessions;
+    assert.deepEqual(sessions.find(x => x.id === 'session-aaaaaa') && ['country', 'region', 'city', 'timezone'].map(k => sessions.find(x => x.id === 'session-aaaaaa')[k]), ['IN', 'Karnataka', 'Bengaluru', 'Asia/Kolkata']);
 });
