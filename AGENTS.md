@@ -106,6 +106,8 @@ Keep these when changing the page:
   and it only shows the notifications and opens the dashboard where they point.
   Its status-bar icon follows the kind: `assets/notify-comment.png` for a comment, `assets/notify-like.png` for
   likes, the dashboard's bars (`assets/analytics-badge.png`) for the test. They are white on clear, as Android needs.
+  Notifications carry no picture of their own (`icon`): Android credits them to the main site's installed app,
+  whose icon already leads each one in the shade.
 - The worker keeps devices in `push_subscriptions` (at most ten) and sends Web Push itself (VAPID signing and
   RFC 8291 encryption, no library). The VAPID keys are made on first use and kept in `push_state`; there is no
   secret to set. A device the push service reports gone (404, 410) is forgotten.

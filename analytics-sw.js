@@ -4,7 +4,8 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
 
-// The small status-bar icon (white on clear) says what it is: a speech bubble for a comment, a heart for likes,
+// No picture beside the text: the shade already leads with the app's icon. The small status-bar icon (white on
+// clear) says what it is: a speech bubble for a comment, a heart for likes,
 // the dashboard's bars for anything else.
 const badgeFor = tag => /^comment-/.test(tag || '') ? 'assets/notify-comment.png?v=1'
     : /^likes-/.test(tag || '') ? 'assets/notify-like.png?v=1' : 'assets/analytics-badge.png?v=1';
@@ -15,7 +16,6 @@ self.addEventListener('push', event => {
     event.waitUntil(self.registration.showNotification(message.title || 'ReelsFolio', {
         body: message.body || '',
         tag: message.tag || undefined,
-        icon: 'assets/analytics-192.png?v=2',
         badge: badgeFor(message.tag),
         data: {url: message.url || './analytics.html'},
     }));
