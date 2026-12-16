@@ -79,3 +79,10 @@ CREATE TABLE IF NOT EXISTS comment_blocks (
 );
 CREATE INDEX IF NOT EXISTS idx_comment_blocks_ip ON comment_blocks(ip_hash);
 CREATE INDEX IF NOT EXISTS idx_comment_blocks_visitor ON comment_blocks(visitor_id);
+
+-- Names the site's owner gives visitors in the dashboard.
+CREATE TABLE IF NOT EXISTS visitor_labels (
+  visitor_id TEXT PRIMARY KEY,
+  label TEXT NOT NULL,
+  updated_at INTEGER NOT NULL
+);

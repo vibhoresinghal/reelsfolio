@@ -243,3 +243,22 @@ html .overview-story { padding: 4px 2px 6px !important; border: 0 !important; ba
 #dashboardContent .metric-value .metric-aside { display: inline-flex; align-items: center; gap: 4px; margin-left: 10px; vertical-align: middle;
     font: 500 13px/1 var(--sans, Inter, system-ui, sans-serif); letter-spacing: 0; color: var(--muted); }
 #dashboardContent .metric-value .metric-aside .ui-icon { width: 13px; height: 13px; }
+
+/* Renaming a visitor: a quiet pencil after their name; pressed, the name becomes a field in the same type. */
+.dialog-title { min-width: 0; flex: 1; }
+.guest-name-row { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.guest-name-row h2 { min-width: 0; overflow: hidden; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.dialog-title .eyebrow { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.guest-name-row h2[hidden] { display: none; }
+#dashboardContent ~ * .rename-button, .rename-button { width: 32px; height: 32px; min-height: 0; flex: 0 0 auto; border: 0; background: none; color: var(--muted); box-shadow: none; }
+.rename-button .ui-icon { width: 15px; height: 15px; }
+.rename-button:hover, .rename-button:focus-visible { color: var(--ink); background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.rename-form { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; }
+.rename-form[hidden] { display: none; }
+.rename-form input { flex: 1; min-width: 0; margin: -3px 0; padding: 2px 0; border: 0; border-bottom: 1.5px solid var(--ink); border-radius: 0; background: none; color: var(--ink);
+    font: inherit; font-size: 23px; font-weight: 500; letter-spacing: -.035em; outline: none; }
+.rename-form input::placeholder { color: var(--muted); }
+.rename-form .icon-button { width: 32px; height: 32px; min-height: 0; flex: 0 0 auto; }
+@media (max-width: 800px) { .rename-form input { font-size: 21px; } }
+/* While renaming, the previous and next arrows step aside so the field has the width. */
+.visit-dialog.is-renaming #previousGuest, .visit-dialog.is-renaming #nextGuest { display: none; }

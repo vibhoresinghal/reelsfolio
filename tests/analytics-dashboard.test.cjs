@@ -378,3 +378,17 @@ test('comments can be ordered by likes, newest first among equals',()=>{
     assert.match(app.run("commentLikes({likes:2})"),/2<span class="sr-only"> likes/);
     assert.equal(app.run("commentLikes({likes:0})"),'');
 });
+test('your name for a visitor beats theirs, in visits and in comments, and clearing it brings theirs back',()=>{
+    const app=dashboard();
+    app.run(`globalThis.g={key:'visitor-aaaaaa',visits:[{guest_name:'Kabir'}],latest:{guest_number:7}};globalThis.h={key:'visitor-bbbbbb',visits:[{}],latest:{guest_number:7}};`);
+    assert.equal(app.run('guestName(g)'),'Kabir');
+    assert.equal(app.run('guestName(h)'),'Guest 7');
+    app.run(`labels={'visitor-aaaaaa':'Priya, Stripe','visitor-bbbbbb':'Recruiter'};`);
+    assert.equal(app.run('guestName(g)'),'Priya, Stripe');
+    assert.equal(app.run('autoName(g)'),'Kabir');
+    assert.equal(app.run('guestName(h)'),'Recruiter');
+    assert.equal(app.run(`commenterLabel({visitorId:'visitor-aaaaaa',name:'Kabir'})`),'Priya, Stripe');
+    assert.equal(app.run(`commenterLabel({author:true,visitorId:'visitor-aaaaaa'})`),'You');
+    app.run(`delete labels['visitor-aaaaaa'];`);
+    assert.equal(app.run('guestName(g)'),'Kabir');
+});

@@ -305,3 +305,23 @@ test('a visit keeps the country, region and city Cloudflare reports, and nothing
     const sessions = (await w.call('GET', '/analytics/sessions?range=all', undefined, {Authorization: 'Bearer secret'})).body.sessions;
     assert.deepEqual(sessions.find(x => x.id === 'session-aaaaaa') && ['country', 'region', 'city', 'timezone'].map(k => sessions.find(x => x.id === 'session-aaaaaa')[k]), ['IN', 'Karnataka', 'Bengaluru', 'Asia/Kolkata']);
 });
+
+test('the dashboard can name a visitor, rename them and clear the name, behind the token', async () => {
+    const w = worker();
+    const auth = {Authorization: 'Bearer secret'};
+    assert.equal((await w.call('POST', '/analytics/labels', {visitorId: 'visitor-123456', label: 'Nope'})).status, 401);
+    assert.equal((await w.call('GET', '/analytics/labels')).status, 401);
+    assert.deepEqual((await w.call('POST', '/analytics/labels', {visitorId: 'visitor-123456', label: '  Recruiter   at\nStripe  '}, auth)).body,
+        {visitorId: 'visitor-123456', label: 'Recruiter at Stripe'}, 'spaces folded, ends trimmed');
+    await w.call('POST', '/analytics/labels', {visitorId: 'visitor-abcdef', label: 'x'.repeat(90)}, auth);
+    let labels = (await w.call('GET', '/analytics/labels', undefined, auth)).body.labels;
+    assert.equal(labels['visitor-123456'], 'Recruiter at Stripe');
+    assert.equal(labels['visitor-abcdef'].length, 40, 'capped');
+    await w.call('POST', '/analytics/labels', {visitorId: 'visitor-123456', label: 'Priya, Stripe'}, auth);
+    assert.equal((await w.call('GET', '/analytics/labels', undefined, auth)).body.labels['visitor-123456'], 'Priya, Stripe', 'renaming replaces');
+    assert.deepEqual((await w.call('POST', '/analytics/labels', {visitorId: 'visitor-123456', label: '   '}, auth)).body, {visitorId: 'visitor-123456', label: null});
+    labels = (await w.call('GET', '/analytics/labels', undefined, auth)).body.labels;
+    assert.equal('visitor-123456' in labels, false, 'an empty name clears it');
+    assert.equal((await w.call('POST', '/analytics/labels', {visitorId: 'bad id!', label: 'x'}, auth)).status, 400);
+    assert.doesNotMatch(JSON.stringify((await w.call('GET', '/comments/all')).body), /visitor-abcdef|xxxx/, 'names never reach the public site');
+});

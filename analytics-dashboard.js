@@ -40,6 +40,8 @@ const ICONS = {
     "repeat": "<path d=\"m17 2 4 4-4 4\"/><path d=\"M3 11v-1a4 4 0 0 1 4-4h14\"/><path d=\"m7 22-4-4 4-4\"/><path d=\"M21 13v1a4 4 0 0 1-4 4H3\"/>",
     "clock": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>",
     "play": "<path d=\"m8 4 12 8-12 8Z\"/>",
+    "pencil": "<path d=\"M4 20h4L19 9a2.8 2.8 0 0 0-4-4L4 16Z\"/><path d=\"m13.5 6.5 4 4\"/>",
+    "check": "<path d=\"m5 12.5 4.5 4.5L19 7\"/>",
     "heart": "<path d=\"M20.8 4.6a5.5 5.5 0 0 0-7.8 0l-1 1-1-1a5.5 5.5 0 0 0-7.8 7.8L12 21l8.8-8.6a5.5 5.5 0 0 0 0-7.8Z\"/>",
     "enter": "<path d=\"M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M3 12h12m-5-5 5 5-5 5\"/>"
 };
@@ -174,7 +176,10 @@ const canonicalClip = id => id === 'landing-video' ? 'landing' : id;
 const projectCategory = id => id === 'landing' ? 'Introduction' : id.startsWith('t1') ? 'Zeta' : id.startsWith('t2') ? 'Personal projects' : id.startsWith('t3') ? 'Life' : id.startsWith('t4') ? 'Films' : 'Portfolio';
 // A visitor who signed a comment goes by that name (their latest, from any of their visits); others by number.
 const commenterName = group => (group.visits || [group.latest]).map(s => s.guest_name).find(Boolean);
-const guestName = group => commenterName(group) || (group.latest.guest_number ? 'Guest ' + group.latest.guest_number : 'Guest');
+// Names you give visitors in the dashboard (visitor id → name), kept by the worker. Yours beats theirs.
+let labels = {};
+const autoName = group => commenterName(group) || (group.latest.guest_number ? 'Guest ' + group.latest.guest_number : 'Guest');
+const guestName = group => labels[group.key] || autoName(group);
 const returningGuest = group => group.visits.some(s => Number(s.visit_number) > 1 && !s.is_tab);
 
 function watchLabel(value) {
@@ -885,12 +890,49 @@ function guestOverview(group) {
     const list = theirs.slice(0, 3).map(c => `<li class="${c.status === 'hidden' ? 'is-deleted' : ''}"><p>${esc(c.text)}</p><span>${esc(PROJECT_SHORT[canonicalClip(c.videoId)] || clipName(c.videoId))} · ${esc(shortWhen(c.time))}${c.status === 'hidden' ? ' · Deleted' : ''}${commentLikes(c)}</span></li>`).join('');
     return `<section class="guest-overview" aria-label="Across all their visits"><p class="eyebrow">${visits.length > 1 ? `Across ${number(visits.length)} visits` : 'Their visit'}${place ? ` · <span class="guest-place" title="${esc(placeLabel(place))}${place.country ? '' : ' (from the time zone)'}">${esc(placeLabel(place))}</span>` : ''}</p><dl class="guest-facts">${facts.map(([k, v]) => `<div><dt>${esc(k)}</dt><dd class="numeric">${esc(v)}</dd></div>`).join('')}</dl>${projects.size ? `<p class="guest-projects">${[...projects].map(id => `<span class="project-chip">${projectMark(id)}<span>${esc(PROJECT_SHORT[id] || clipName(id))}</span></span>`).join('')}</p>` : ''}${theirs.length ? `<div class="guest-comments"><div class="guest-comments-head"><h3>What they wrote</h3><button class="text-button" data-open-person="${esc(group.key)}">${theirs.length > 3 ? `All ${number(theirs.length)} in Comments` : 'Open in Comments'}</button></div><ul>${list}</ul></div>` : ''}</section>`;
 }
+// The panel's heading: their name, and a pencil to give them your own. Renamed, the line above says who they were.
+function showGuestName(group) {
+    if (!group) return;
+    stopRenaming(false);
+    $('visitHeading').textContent = guestName(group);
+    $('visitEyebrow').textContent = labels[group.key] ? `Was ${autoName(group)}` : 'Visitor journey';
+    $('renameGuest').setAttribute('aria-label', labels[group.key] ? `Rename ${labels[group.key]}` : `Rename ${autoName(group)}`);
+}
+let renaming = null;
+function startRenaming() {
+    const group = guestGroups().find(g => g.key === selectedId); if (!group || renaming) return;
+    renaming = group.key;
+    const input = $('renameInput');
+    input.value = labels[group.key] || '';
+    input.placeholder = autoName(group);
+    $('visitHeading').hidden = $('renameGuest').hidden = true;
+    $('renameForm').hidden = false;
+    $('visitDialog').classList.add('is-renaming');
+    input.focus(); input.select();
+}
+// Ends renaming. With save, keeps what was typed (empty puts their own name back).
+function stopRenaming(save) {
+    if (!renaming) return;
+    const key = renaming; renaming = null;
+    $('renameForm').hidden = true;
+    $('visitDialog').classList.remove('is-renaming');
+    $('visitHeading').hidden = $('renameGuest').hidden = false;
+    if (save) saveLabel(key, $('renameInput').value);
+}
+async function saveLabel(key, typed) {
+    const label = typed.replace(/\s+/g, ' ').trim().slice(0, 40), before = labels[key];
+    if ((label || undefined) === before) { refreshNames(); return; }
+    if (label) labels[key] = label; else delete labels[key];
+    refreshNames();
+    try { await postAdmin('/analytics/labels', {visitorId: key, label}); }
+    catch (error) { if (before) labels[key] = before; else delete labels[key]; refreshNames(); failed(error, 'save that name'); }
+}
 function openGuest(id, mode='push') {
     const group=guestGroups().find(guest=>guest.key===id);
     if(!group)return;
     if (!$('visitDialog').open) { returnFocus=document.activeElement; drawerKeys=(currentView==='visits'?filteredGuests():guestGroups()).map(g=>g.key); }
     selectedId=id;
-    $('visitHeading').textContent=guestName(group);
+    showGuestName(group);
     const index=drawerKeys.indexOf(id);
     $('previousGuest').disabled=index<=0; $('nextGuest').disabled=index<0||index>=drawerKeys.length-1;
     const count=group.visits.length, initial=(currentView==='visits' ? matchingVisits(group)[0] : null) || group.latest;
@@ -944,9 +986,19 @@ const pickedComments = new Set();
 async function loadBlocks() {
     try { blocks = (await api('/analytics/blocks')).blocks || []; renderComments(); } catch (_) {}
 }
+async function loadLabels() {
+    try { labels = (await api('/analytics/labels')).labels || {}; refreshNames(); } catch (_) {}
+}
+// Everywhere a visitor's name shows: the lists, the comments and an open panel.
+function refreshNames() {
+    if (overview) { renderOverview(); renderVisits(); }
+    renderComments();
+    if ($('visitDialog').open && selectedId) showGuestName(guestGroups().find(g => g.key === selectedId));
+}
 async function loadComments() {
     const run = ++commentsLoading;
     loadBlocks();
+    loadLabels();
     try {
         let all = [], next = '';
         for (let page = 0; page < 50; page++) {
@@ -980,7 +1032,7 @@ function periodStart() {
     else start.setDate(start.getDate() - (range === '30d' ? 30 : 7));
     return start.getTime();
 }
-const commenterLabel = c => c.author ? 'You' : (c.name || (c.guest ? 'Guest ' + c.guest : 'Guest'));
+const commenterLabel = c => c.author ? 'You' : ((c.visitorId && labels[c.visitorId]) || c.name || (c.guest ? 'Guest ' + c.guest : 'Guest'));
 const commenterKey = c => c.author ? 'author' : (c.visitorId || (c.name ? 'name:' + c.name.toLowerCase() : 'id:' + c.id));
 const AVATAR_TONES = ['blue','purple','amber','sage','rose'];
 function commenterMark(c, size = '') {
@@ -1318,7 +1370,11 @@ $('loadMore').onclick=()=>{const old=Math.min(guestVisible,filteredGuests().leng
 $('visitDetail').onchange=e=>{if(e.target.id==='guestSession')fetchDetail(e.target.value);};
 $('previousGuest').onclick=()=>openGuest(drawerKeys[drawerKeys.indexOf(selectedId)-1],'replace');
 $('nextGuest').onclick=()=>openGuest(drawerKeys[drawerKeys.indexOf(selectedId)+1],'replace');
-$('closeVisit').onclick=closeGuest;$('visitDialog').oncancel=e=>{e.preventDefault();closeGuest();};
+$('closeVisit').onclick=closeGuest;$('visitDialog').oncancel=e=>{e.preventDefault();if(renaming){stopRenaming(false);$('renameGuest').focus();return;}closeGuest();};
+$('renameGuest').onclick=startRenaming;
+$('renameForm').onsubmit=e=>{e.preventDefault();stopRenaming(true);$('renameGuest').focus();};
+$('renameInput').onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();stopRenaming(false);$('renameGuest').focus();}};
+$('renameInput').onblur=e=>{if(renaming&&!$('renameForm').contains(e.relatedTarget))stopRenaming(true);};
 $('visitDialog').onclick=e=>{if(e.target!==$('visitDialog'))return;const r=e.target.getBoundingClientRect();if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)closeGuest();};
 window.addEventListener('popstate',async()=>{
     const oldRange=range, oldExcludeLocal=excludeLocal, oldRoute=routeSnapshot();dismissDetail();readRoute();

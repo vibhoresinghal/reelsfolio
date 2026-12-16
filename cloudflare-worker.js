@@ -148,6 +148,14 @@ export default {
                     return handleCommentBulk(request, env, headers);
                 }
 
+                if (request.method === 'GET' && url.pathname === '/analytics/labels') {
+                    return handleLabelList(env, headers);
+                }
+
+                if (request.method === 'POST' && url.pathname === '/analytics/labels') {
+                    return handleLabelSet(request, env, headers);
+                }
+
                 if (request.method === 'GET' && url.pathname === '/analytics/blocks') {
                     return handleBlockList(env, headers);
                 }
@@ -432,6 +440,32 @@ async function handleBlockAdd(request, env, headers) {
     return json({ block, hiddenIds: (hidden.results || []).map(r => r.id) }, 200, headers);
 }
 
+// Every name given to a visitor: { labels: { visitorId: 'Recruiter at Stripe', ... } }.
+async function handleLabelList(env, headers) {
+    const result = await env.ANALYTICS.prepare('SELECT visitor_id, label FROM visitor_labels').all();
+    const labels = {};
+    for (const row of result.results || []) labels[row.visitor_id] = row.label;
+    return json({ labels }, 200, headers);
+}
+
+// { visitorId, label }: names a visitor, or clears the name when label is empty. The id is the analytics visitor
+// id (or, for a visit without one, the visit's own id).
+async function handleLabelSet(request, env, headers) {
+    const body = await readJson(request);
+    const visitorId = String(body.visitorId || '');
+    if (!sessionIdOk(visitorId)) return json({ error: 'Invalid visitor' }, 400, headers);
+    const label = cleanText(String(body.label ?? '').replace(/\s+/g, ' '), 40);
+    if (!label) {
+        await env.ANALYTICS.prepare('DELETE FROM visitor_labels WHERE visitor_id = ?').bind(visitorId).run();
+        return json({ visitorId, label: null }, 200, headers);
+    }
+    await env.ANALYTICS.prepare(`
+        INSERT INTO visitor_labels (visitor_id, label, updated_at) VALUES (?, ?, ?)
+        ON CONFLICT(visitor_id) DO UPDATE SET label = excluded.label, updated_at = excluded.updated_at
+    `).bind(visitorId, label, Date.now()).run();
+    return json({ visitorId, label }, 200, headers);
+}
+
 async function handleBlockList(env, headers) {
     await ensureCommentsTable(env);
     const result = await env.ANALYTICS.prepare(`
@@ -629,6 +663,14 @@ async function ensureSchema(db) {
             CREATE TABLE IF NOT EXISTS likes (
                 video_id TEXT PRIMARY KEY,
                 count INTEGER NOT NULL DEFAULT 0
+            )
+        `),
+        // Names the site's owner gives visitors in the dashboard, to tell them apart. Only the dashboard sees them.
+        db.prepare(`
+            CREATE TABLE IF NOT EXISTS visitor_labels (
+                visitor_id TEXT PRIMARY KEY,
+                label TEXT NOT NULL,
+                updated_at INTEGER NOT NULL
             )
         `),
     ]);

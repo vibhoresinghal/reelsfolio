@@ -84,6 +84,11 @@ Keep these when changing the page:
 
 ## Where visitors are
 
+- You can rename a visitor from the pencil beside their name in the visitor panel. The name is kept by the worker
+  (table `visitor_labels`, `GET`/`POST /analytics/labels`, token needed), so it shows on every device, and it
+  replaces their signed or "Guest N" name everywhere in the dashboard, comments included. Clearing it brings theirs
+  back. It never reaches the public site.
+
 - Each visit keeps the country (two letters), region and city Cloudflare reports for the visitor's address
   (`placeOf` in `cloudflare-worker.js`; columns `country`, `region`, `city` in `sessions`). The address itself is
   never kept. Unknown and Tor come through as no country.
