@@ -62,10 +62,12 @@ Keep these when changing the page:
   docked at the reel's foot (desktop), and in the project sheet (phones), where they carry on the Highlights
   list in its row style, oldest first; the composer is pinned to the foot of the sheet.
   The sheet opens beside a shrunken video; dragged or scrolled up it rises over the video to 90% of the
-  screen, and while the keyboard is up the sheet stays raised with the composer resting on the keys (`fitKeyboard` in `index.html`). Tablets between the two layouts show none. Avatars are 22 coolshapes outlines (MIT, credited in the file) drawn
+  screen, and while the keyboard is up the sheet stays raised with the composer resting on the keys (`fitKeyboard` in `index.html`). Tablets (601–1024px wide, taller than 500px) work like desktop: the reel,
+  its buttons and the comments column are centred as one group (TABLET STAGE in `index.html`), the buttons always
+  just right of the video; turning comments on slides the reel left, narrowing it only when the window is too narrow. Avatars are 22 coolshapes outlines (MIT, credited in the file) drawn
   in the page's dither, picked by name or by the visitor's analytics id.
 - The intro has comments too, under the video id `landing`.
-- On desktop comments start closed: the comments button under the like button shows how many the reel has and
+- On desktop and tablets comments start closed: the comments button under the like button shows how many the reel has and
   brings them in, on every reel until pressed again: each reel's comments are already in place and travel with it. Landscape reels have no comments column, so no button.
 - The worker (`cloudflare-worker.js`) keeps them in D1, table `comments`. `GET /comments/all` serves every reel's
   visible comments in one request; `POST /comments` posts one, live at once. The worker caps length, refuses

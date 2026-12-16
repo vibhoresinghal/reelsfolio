@@ -28,6 +28,14 @@
     pointer-events: none !important;
 }
 #fixedNavArrows #volumeControl.is-expanded { width: 208px; }
+/* The buttons' highlight (the first background layer) is drawn to the button's size. Pinned to the size of a
+   closed button at the button's end, it stays the same glow when the control opens, instead of stretching into a
+   long sheen down the open control. */
+#fixedNavArrows #volumeControl {
+    background-size: 48px 48px, 100% 100%;
+    background-position: 0 0, 0 0;
+    background-repeat: no-repeat;
+}
 #volumeControl .volume-toggle {
     display: grid;
     place-items: center;
@@ -85,36 +93,51 @@
     touch-action: none;
     background: transparent;
 }
+/* The track is a groove pressed into the button, like the buttons' own inset shading; the thumb grows a
+   little under the pointer and while held. */
 #videoVolume::-webkit-slider-runnable-track {
-    height: 3px;
-    border-radius: 3px;
-    background: linear-gradient(to right, #f4efe6 var(--volume-fill), #f4efe638 var(--volume-fill));
+    height: 4px;
+    border-radius: 4px;
+    background: linear-gradient(to right, #f4efe6 var(--volume-fill), #0000004d var(--volume-fill));
+    box-shadow: inset 0 1px 1px #00000059, 0 1px 0 #ffffff14;
 }
-#videoVolume::-moz-range-track { height: 3px; border-radius: 3px; background: #f4efe638; }
-#videoVolume::-moz-range-progress { height: 3px; border-radius: 3px; background: #f4efe6; }
+#videoVolume::-moz-range-track { height: 4px; border-radius: 4px; background: #0000004d; box-shadow: inset 0 1px 1px #00000059, 0 1px 0 #ffffff14; }
+#videoVolume::-moz-range-progress { height: 4px; border-radius: 4px; background: #f4efe6; }
 #videoVolume::-webkit-slider-thumb {
     appearance: none;
     -webkit-appearance: none;
-    width: 16px;
-    height: 16px;
-    margin-top: -6.5px;
+    width: 14px;
+    height: 14px;
+    margin-top: -5px;
     border: 0;
     border-radius: 50%;
     background: #f4efe6;
-    box-shadow: 0 2px 5px #0005;
+    box-shadow: 0 2px 5px #0006, inset 0 -1px 1px #00000026;
+    transition: transform 0.16s ease;
 }
 #videoVolume::-moz-range-thumb {
-    width: 16px; height: 16px; border: 0; border-radius: 50%;
-    background: #f4efe6; box-shadow: 0 2px 5px #0005;
+    width: 14px; height: 14px; border: 0; border-radius: 50%;
+    background: #f4efe6; box-shadow: 0 2px 5px #0006, inset 0 -1px 1px #00000026;
+    transition: transform 0.16s ease;
 }
-/* Downward: beside a landscape video there is no room to the right, so the control grows down from its
-   button and the slider stands upright (louder at the top). The slider is turned, not rebuilt, so it keeps
+#videoVolume:hover::-webkit-slider-thumb { transform: scale(1.15); }
+#videoVolume:active::-webkit-slider-thumb { transform: scale(1.3); }
+#videoVolume:hover::-moz-range-thumb { transform: scale(1.15); }
+#videoVolume:active::-moz-range-thumb { transform: scale(1.3); }
+/* One wave up to half volume, two above it (data-level, from volume-control.js). */
+#unmutedIcon :is(.volume-wave-low, .volume-wave-high) { transition: opacity 0.18s ease; }
+#volumeControl:not([data-level="high"]) #unmutedIcon .volume-wave-high,
+#volumeControl[data-level="high"] #unmutedIcon .volume-wave-low { opacity: 0; }
+/* Downward: the control grows down from its button and the slider stands upright (louder at the top), so it
+   never runs over the comments column beside the rail, or off the screen beside a landscape video. The slider is turned, not rebuilt, so it keeps
    its track and thumb. */
 #fixedNavArrows #volumeControl[data-vertical] {
     flex-direction: column;
     transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.4s ease, visibility 0s;
 }
+/* On a short screen it can reach past the gap above the like button: open, it lies over the buttons below. */
 #fixedNavArrows #volumeControl[data-vertical].is-expanded {
+    z-index: 5;
     width: 48px;
     height: var(--volume-length, 184px);
 }

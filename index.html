@@ -28,7 +28,7 @@
     <script defer src="section-colors.js?v=7"></script>
     <script defer src="dither-background.js?v=23"></script>
     <script defer src="animation-visibility.js"></script>
-    <script defer src="volume-control.js?v=5"></script>
+    <script defer src="volume-control.js?v=8"></script>
     <script defer src="contact-capsule.js?v=8"></script>
     <script defer src="comments.js?v=30"></script>
     <link rel="stylesheet" href="case-popup.css?v=8">
@@ -2758,6 +2758,67 @@
 
         }
 
+        /* ===== TABLET STAGE: 601–1024px wide, taller than a phone held sideways =====
+           The portrait reel (or the intro), its button rail and, when shown, the comments column are one group,
+           centred together: the buttons always sit just right of the video, as on desktop, and turning comments
+           on slides the reel left (narrowing it only if the window is too narrow for all three).
+           The variables live on body, not :root, because the comments state is a class on body. */
+        @media (min-width: 601px) and (max-width: 1024px) and (min-height: 501px) {
+            body {
+                --t-edge: 20px;
+                --t-rail: 48px;
+                --t-gap: 16px;
+                --t-col: 0px;
+                --t-col-gap: 0px;
+                --t-move: 0.45s cubic-bezier(0.4, 0, 0.2, 1);
+                --tablet-frame-width: min(91vh * 9 / 16,
+                    100vw - 2 * var(--t-edge) - var(--t-gap) - var(--t-rail) - var(--t-col-gap) - var(--t-col));
+                /* How far the reel sits left of centre so that the whole group is centred. */
+                --t-shift: calc((var(--t-gap) + var(--t-rail) + var(--t-col-gap) + var(--t-col)) / -2);
+                --t-reel-right: calc(50% + var(--tablet-frame-width) / 2 + var(--t-shift));
+                --t-col-left: calc(var(--t-reel-right) + var(--t-gap) + var(--t-rail) + var(--t-col-gap));
+                --tablet-text-left: calc(50% - var(--tablet-frame-width) / 2 + var(--t-shift) + 16px);
+                --tablet-text-width: calc(var(--tablet-frame-width) - 32px);
+                --tablet-text-bottom: calc((100% - var(--tablet-frame-width) * 16 / 9) / 2 + 24px);
+            }
+
+            /* Comments on: the column takes what room there is beside the full-height reel, 220–300px. */
+            body:not(.vc-comments-off) {
+                --t-col-gap: 20px;
+                --t-col: clamp(220px,
+                    calc(100vw - 2 * var(--t-edge) - 91vh * 9 / 16 - var(--t-gap) - var(--t-rail) - var(--t-col-gap)),
+                    300px);
+            }
+
+            body:not(.desktop-fullscreen-mode) .video-section:not(.landscape-mode) .video-frame {
+                width: var(--tablet-frame-width);
+                translate: var(--t-shift) 0;
+                transition: opacity 0.4s ease-out, transform 0.4s ease-out, width var(--t-move), translate var(--t-move);
+            }
+
+            body:not(.desktop-fullscreen-mode) .landing-video-frame {
+                width: var(--tablet-frame-width);
+                transition: width var(--t-move);
+            }
+
+            body:not(.desktop-fullscreen-mode) .landing-video-shell {
+                translate: var(--t-shift) 0;
+                transition: translate var(--t-move);
+            }
+
+            /* The text over the video moves with it. */
+            .video-section:not(.landscape-mode) .content-info-left,
+            .landing-profile-info {
+                transition: opacity 0.3s ease, left var(--t-move), width var(--t-move), bottom var(--t-move) !important;
+            }
+
+            body:not(.desktop-fullscreen-mode) .video-nav-arrows:not(.landscape) {
+                left: calc(var(--t-reel-right) + var(--t-gap)) !important;
+                right: auto !important;
+                transition: left var(--t-move);
+            }
+        }
+
         /* A phone turned sideways: a portrait video is only about 200px wide, so its text goes beside it, in the
            empty space to its left, bottom-aligned with the video, as on desktop. */
         @media (max-width: 1024px) and (orientation: landscape) and (max-height: 500px) {
@@ -3722,9 +3783,9 @@
             transition: none !important;
         }
     </style>
-    <link rel="stylesheet" href="volume-control.css?v=5">
+    <link rel="stylesheet" href="volume-control.css?v=9">
     <link rel="stylesheet" href="contact-capsule.css?v=16">
-    <link rel="stylesheet" href="comments.css?v=31">
+    <link rel="stylesheet" href="comments.css?v=33">
     <link rel="stylesheet" href="dither-background.css?v=15">
 </head>
 
@@ -3808,7 +3869,9 @@
             <svg id="unmutedIcon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"
                 style="display: none;">
                 <path
-                    d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318 0-2.402.933H2.03c-.01 0-.01.015-.01.033v6.088c0 .018 0 .033.01.033h.076c.084.933 1.261.933 2.402.933h1.932l4.5 4.5c.945.945 2.56.276 2.56-1.06V4.06zM17.78 9.22a.75.75 0 011.06 0 3.5 3.5 0 010 4.95.75.75 0 01-1.06-1.06 2 2 0 000-2.83.75.75 0 010-1.06z" />
+                    d="M13.5 4.06c0-1.336-1.616-2.005-2.56-1.06l-4.5 4.5H4.508c-1.141 0-2.318 0-2.402.933H2.03c-.01 0-.01.015-.01.033v6.088c0 .018 0 .033.01.033h.076c.084.933 1.261.933 2.402.933h1.932l4.5 4.5c.945.945 2.56.276 2.56-1.06V4.06z" />
+                <path class="volume-wave-low" d="M17.78 9.22a.75.75 0 011.06 0 3.5 3.5 0 010 4.95.75.75 0 01-1.06-1.06 2 2 0 000-2.83.75.75 0 010-1.06z" />
+                <path class="volume-wave-high" d="M15.932 7.757a.75.75 0 011.061 0 6 6 0 010 8.486.75.75 0 01-1.06-1.061 4.5 4.5 0 000-6.364.75.75 0 010-1.06zM18.584 5.106a.75.75 0 011.06 0c3.808 3.807 3.808 9.98 0 13.788a.75.75 0 11-1.06-1.06 8.25 8.25 0 000-11.668.75.75 0 010-1.06z" />
             </svg>
             <span id="soundBtnText">Unmute</span>
         </button>

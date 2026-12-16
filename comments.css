@@ -246,3 +246,28 @@ body.desktop-immersive-mode :is(.video-section, .landing-section).active .vc-doc
 body.vc-comments-switching .content-info-right, body.vc-comments-switching .vc-dock { transition: none !important; }
 body.vc-comments-off .content-info-right, body.vc-comments-off .vc-dock {
     opacity: 0 !important; visibility: hidden; pointer-events: none; }
+
+/* Tablets (601–1024px wide, not a phone held sideways): the column sits right of the reel's button rail, level
+   with the reel's top, and the composer docks at the reel's foot beneath it. index.html (TABLET STAGE) sizes and
+   places the reel, the rail and --t-col around it; the comments button opens and closes it, as on desktop. */
+@media (min-width: 601px) and (max-width: 1024px) and (min-height: 501px) {
+    .vc-comments-btn { display: flex; }
+    :is(.video-section:not(.landscape-mode), .landing-section) .vc-visitors { display: contents !important; }
+    :is(.video-section:not(.landscape-mode), .landing-section) .vc-visitors:empty { display: none !important; }
+    body:not(.desktop-fullscreen-mode) :is(.video-section:not(.landscape-mode), .landing-section) .content-info-right.vc-scroll {
+        display: flex !important; right: auto; left: var(--t-col-left); width: var(--t-col);
+        /* Padding is room for the pills' shadows; pulled back by the same, the first pill lines up with the reel. */
+        top: calc(50% - var(--tablet-frame-width) * 8 / 9 - 30px); max-height: calc(var(--tablet-frame-width) * 16 / 9 - 82px);
+        padding: 30px 14px; margin: 0 -14px; box-sizing: content-box; gap: 10px;
+        overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none;
+        transform: translateX(30px); }
+    body:not(.desktop-fullscreen-mode) :is(.video-section:not(.landscape-mode), .landing-section).active .content-info-right.vc-scroll { transform: none; }
+    :is(.video-section:not(.landscape-mode), .landing-section) .content-info-right.vc-scroll .comment-pill {
+        position: sticky; top: 0; bottom: 0; max-width: none; font-size: 13px; line-height: 1.45; }
+    body:not(.desktop-fullscreen-mode) :is(.video-section:not(.landscape-mode), .landing-section) .vc-dock {
+        display: block !important; left: var(--t-col-left); width: var(--t-col);
+        top: calc(50% + var(--tablet-frame-width) * 8 / 9); }
+    .vc-dock .comment-pill.vc-composer { max-width: none; font-size: 13px; }
+    /* Off, the column has no width to give: it waits out of sight rather than squeezing. */
+    body.vc-comments-off .content-info-right.vc-scroll, body.vc-comments-off .vc-dock { width: 220px; }
+}

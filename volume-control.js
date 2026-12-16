@@ -14,7 +14,6 @@
     let observedFrame = null;
     const hover = matchMedia('(hover: hover) and (pointer: fine)');
     const expandable = matchMedia('(min-width: 601px) and (hover: hover) and (pointer: fine)');
-    const EXPANDED_WIDTH = 208;              // the sideways control, open
     const MIN_LENGTH = 150, MAX_LENGTH = 196; // the downward control, open, button included
 
     function syncVolume() {
@@ -22,6 +21,8 @@
         slider.value = String(value);
         slider.style.setProperty('--volume-fill', value + '%');
         slider.setAttribute('aria-valuetext', isMuted ? 'Muted' : value + '%');
+        // The icon's waves follow the level: one up to half volume, two above it.
+        control.dataset.level = value > 50 ? 'high' : 'low';
         button.setAttribute('aria-pressed', String(isMuted));
     }
 
@@ -98,6 +99,21 @@
         if (dragging) clearTimeout(mobileControlsTimer);
     });
     window.addEventListener('reelsfolio:volumechange', syncVolume);
+    // Over the open control the wheel sets the volume (up is louder), instead of moving to the next reel.
+    const WHEEL_STEP = 100;  // about one notch of a mouse wheel: 5%
+    let wheelRest = 0;
+    control.addEventListener('wheel', event => {
+        if (!control.classList.contains('is-expanded')) return;
+        event.preventDefault();
+        event.stopPropagation();
+        wheelRest += event.deltaMode === 1 ? event.deltaY * 16 : event.deltaY;
+        const steps = Math.trunc(wheelRest / WHEEL_STEP);
+        if (!steps) return;
+        wheelRest -= steps * WHEEL_STEP;
+        const level = isMuted ? 0 : Math.round(playbackVolume * 100);
+        setPlaybackVolume(Math.max(0, Math.min(100, level - steps * 5)) / 100);
+        armCollapse(2000);
+    }, { passive: false });
 
     function place() {
         scheduled = 0;
@@ -139,10 +155,9 @@
         control.style.setProperty('--volume-shift', shift + 'px');
         control.toggleAttribute('data-below', squeezed);
         control.style.setProperty('--volume-offset', offset + 'px');
-        // Beside a landscape video the rail sits near the screen's right edge, so a slider opening sideways would
-        // run off it. There the control opens downward instead, into the gap above the rail's first button.
-        const left = rail.getBoundingClientRect().left;
-        const vertical = !below && left + EXPANDED_WIDTH > window.innerWidth - 12;
+        // The control opens downward, into the gap above the rail's first button: opening sideways it would run
+        // over the comments column beside the rail, or off the screen beside a landscape video.
+        const vertical = !below;
         control.toggleAttribute('data-vertical', vertical);
         if (vertical) {
             const room = -offset - 14;  // from the control's top down to the rail's first button, less a gap
