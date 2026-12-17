@@ -394,3 +394,23 @@ test('your name for a visitor beats theirs, in visits and in comments, and clear
     app.run(`delete labels['visitor-aaaaaa'];`);
     assert.equal(app.run('guestName(g)'),'Kabir');
 });
+test('a graphics card reads by its plain name, and a visit lists only what its machine reported',()=>{
+    const app=dashboard();
+    const names={
+        'ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)':'Apple M1 Pro',
+        'ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11)':'NVIDIA GeForce RTX 3060',
+        'ANGLE (Intel, Intel(R) UHD Graphics 620 (0x00003EA0) Direct3D11 vs_5_0 ps_5_0, D3D11)':'Intel UHD Graphics 620',
+        'ANGLE (Intel Inc., Intel(R) Iris(TM) Plus Graphics OpenGL Engine, OpenGL 4.1)':'Intel Iris Plus Graphics',
+        'ANGLE (NVIDIA, NVIDIA GeForce GTX 980 Direct3D11 vs_5_0 ps_5_0), or similar':'NVIDIA GeForce GTX 980',
+        'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)':'Software rendering',
+        'Adreno (TM) 740':'Adreno 740','Apple GPU':'Apple GPU','Mali-G78':'Mali-G78'
+    };
+    for(const [raw,name] of Object.entries(names)){app.context.raw=raw;assert.equal(app.run('gpuName(raw)'),name);}
+    assert.deepEqual(JSON.parse(app.run(`JSON.stringify(hardwareFacts({hardware:{gpu:'Apple GPU',cores:8,memory:8,screen:'1512x982',dpr:2,hz:120}}).map(f=>f.slice(1)))`)),
+        [['Graphics','Apple GPU'],['Processor and memory','8 cores · about 8 GB'],['Screen','1512 × 982 @2x · 120 Hz']]);
+    assert.deepEqual(JSON.parse(app.run(`JSON.stringify(hardwareFacts({hardware:'{"screen":"390x844","dpr":3,"model":"Pixel 8"}'}).map(f=>f.slice(1)))`)),
+        [['Screen','390 × 844 @3x'],['Model','Pixel 8']]);
+    assert.equal(app.run('hardwareFacts({}).length'),0,'an older visit shows nothing extra');
+    assert.deepEqual(JSON.parse(app.run(`JSON.stringify(graphicsRows([{gpu:'ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)',visitors:2},{gpu:'ANGLE (Apple, Apple M1 Pro, OpenGL 4.1)',visitors:1},{gpu:'Apple GPU',visitors:1}]))`)),
+        {rows:[{name:'Apple M1 Pro',n:3},{name:'Apple GPU',n:1}],total:4});
+});

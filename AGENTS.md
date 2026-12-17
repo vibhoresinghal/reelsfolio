@@ -104,6 +104,18 @@ Keep these when changing the page:
 - The dashboard shows the place on visitor rows and in the visitor panel, and Sources lists visits by country;
   a country opens Visitors filtered to it (`place=` in the address).
 
+## Visitors' machines
+
+- A moment after the page has loaded it gathers what the browser says about the machine (`collectHardware` in
+  `index.html`): graphics card, processor cores, memory, screen and pixel density, refresh rate (measured, only
+  while the page is on screen) and, from Chrome on Android, the phone's model. It goes to the worker as a second
+  `session_start`, which adds it to the visit already recorded (`cleanHardware`; JSON in `sessions.hardware`).
+- Browsers differ: Safari names no graphics card or memory, iPhones no model, and memory is rounded and capped.
+  The dashboard shows only what was reported, in the visitor panel's details, and tidies graphics card names
+  (`gpuName` in `analytics-dashboard.js`). Sources lists visitors by graphics card.
+- This makes a visitor's machine more recognisable than before. The site has no consent banner; visitors in
+  Europe would need one for it.
+
 ## Notifications on your phone
 
 - The bell in the dashboard's header switches the device it is on for notifications: new comments (sent the moment

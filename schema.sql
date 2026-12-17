@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS sessions (
   visitor_id TEXT,
   country TEXT,
   region TEXT,
-  city TEXT
+  city TEXT,
+  hardware TEXT
 );
 
 CREATE TABLE IF NOT EXISTS events (

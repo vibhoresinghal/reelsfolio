@@ -510,3 +510,28 @@ test('a visitor numbered late by the dashboard takes the next number, never an e
     const sessions = (await w.call('GET', '/analytics/sessions?range=7d', undefined, auth)).body.sessions;
     assert.deepEqual(Object.fromEntries(sessions.map(s => [s.id, s.guest_number])), {'session-aaaaaa': 1, 'session-cccccc': 2, 'session-bbbbbb': 3});
 });
+
+test("a visit keeps what the visitor's machine reports, cleaned", async () => {
+    const w = worker();
+    const auth = {Authorization: 'Bearer secret'};
+    const start = (sessionId, visitorId, hardware) => w.call('POST', '/events', {sessionId, action: 'session_start', visitorId,
+        session: {landingPath: 'https://vibhoresinghal.com/reelsfolio/', ...(hardware ? {hardware} : {})}});
+    // The visit arrives first, its machine a moment later; a later start without one does not wipe it.
+    await start('session-aaaaaa', 'visitor-aaaaaa');
+    await start('session-aaaaaa', 'visitor-aaaaaa', {gpu: 'Apple GPU', cores: 8, memory: 8, screen: '1512x982', dpr: 2.004, hz: 120,
+        model: '', secret: 'dropped', extra: {nested: true}});
+    await start('session-aaaaaa', 'visitor-aaaaaa');
+    await start('session-bbbbbb', 'visitor-aaaaaa', {gpu: 'Apple GPU', cores: 'eight', screen: '<script>', hz: 9000});
+    await start('session-cccccc', 'visitor-cccccc', {gpu: 'Adreno (TM) 740', model: 'Pixel 8'});
+    await start('session-dddddd', 'visitor-dddddd', 'not an object');
+    const kept = Object.fromEntries(w.database.db.prepare('SELECT id, hardware FROM sessions').all().map(r => [r.id, r.hardware && JSON.parse(r.hardware)]));
+    assert.deepEqual(kept, {
+        'session-aaaaaa': {gpu: 'Apple GPU', cores: 8, memory: 8, screen: '1512x982', dpr: 2, hz: 120},
+        'session-bbbbbb': {gpu: 'Apple GPU'},
+        'session-cccccc': {gpu: 'Adreno (TM) 740', model: 'Pixel 8'},
+        'session-dddddd': null,
+    });
+    assert.equal(w.database.db.prepare("SELECT COUNT(*) AS n FROM events WHERE session_id = 'session-aaaaaa'").get().n, 1, 'the follow-up adds no event');
+    const sessions = (await w.call('GET', '/analytics/sessions?range=7d', undefined, auth)).body.sessions;
+    assert.deepEqual(sessions.find(s => s.id === 'session-cccccc').hardware, {gpu: 'Adreno (TM) 740', model: 'Pixel 8'});
+});

@@ -4107,6 +4107,50 @@
             };
         }
 
+        // The visitor's machine, for the dashboard: graphics card, processor cores, memory, screen, refresh rate and
+        // (Chrome on Android) the phone's model. Gathered after the page has loaded, off the critical path. Whatever a
+        // browser does not report is left out: Safari names no graphics card or memory, iPhones no model.
+        function measureRefreshRate() {
+            return new Promise(resolve => {
+                if (document.visibilityState !== 'visible' || !window.requestAnimationFrame) return resolve(null);
+                const gaps = []; let last = 0;
+                const giveUp = setTimeout(() => resolve(null), 2000);
+                const frame = now => {
+                    if (last) gaps.push(now - last);
+                    last = now;
+                    if (gaps.length < 30) return requestAnimationFrame(frame);
+                    clearTimeout(giveUp);
+                    const hz = 1000 / gaps.sort((a, b) => a - b)[15];
+                    // Frames are never perfectly even: settle on the nearest rate screens are made in.
+                    resolve([30, 48, 50, 60, 72, 75, 90, 100, 120, 144, 165, 240].reduce((best, rate) => Math.abs(rate - hz) < Math.abs(best - hz) ? rate : best));
+                };
+                requestAnimationFrame(frame);
+            });
+        }
+        async function collectHardware() {
+            const hardware = {};
+            try {
+                const gl = document.createElement('canvas').getContext('webgl');
+                if (gl) {
+                    const info = gl.getExtension('WEBGL_debug_renderer_info');
+                    hardware.gpu = String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) || '').slice(0, 120);
+                    const lose = gl.getExtension('WEBGL_lose_context');
+                    if (lose) lose.loseContext();
+                }
+            } catch (_) { /* no WebGL */ }
+            if (navigator.hardwareConcurrency) hardware.cores = navigator.hardwareConcurrency;
+            if (navigator.deviceMemory) hardware.memory = navigator.deviceMemory;
+            if (window.screen && screen.width) hardware.screen = `${screen.width}x${screen.height}`;
+            if (window.devicePixelRatio) hardware.dpr = Math.round(window.devicePixelRatio * 100) / 100;
+            try {
+                const hints = navigator.userAgentData && await navigator.userAgentData.getHighEntropyValues(['model']);
+                if (hints && hints.model) hardware.model = hints.model;
+            } catch (_) { /* not offered */ }
+            const hz = await measureRefreshRate();
+            if (hz) hardware.hz = hz;
+            return hardware;
+        }
+
         function trackEvent(action, data) {
             const event = {
                 sessionId: getAnalyticsSessionId(),
@@ -4211,6 +4255,11 @@
             const send = () => {
                 try { sessionStorage.setItem('rf_session_started', '1'); } catch (_) { /* ignore */ }
                 trackEvent('session_start', { session: collectSessionSnapshot() });
+                // The machine's details follow once the page is idle: the worker adds them to the visit it already has.
+                const whenIdle = window.requestIdleCallback ? fn => requestIdleCallback(fn, { timeout: 4000 }) : fn => setTimeout(fn, 1200);
+                whenIdle(() => collectHardware().then(hardware => {
+                    if (Object.keys(hardware).length) trackEvent('session_start', { session: { ...collectSessionSnapshot(), hardware } });
+                }).catch(() => {}));
             };
             if (document.readyState === 'complete') send();
             else window.addEventListener('load', () => setTimeout(send, 0), { once: true });

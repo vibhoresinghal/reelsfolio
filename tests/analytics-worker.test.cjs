@@ -37,6 +37,8 @@ function worker() {
     // Places: public-a was placed by Cloudflare; public-b came before places were kept and has only its time zone.
     Object.assign(sessions.find(r=>r.id==='public-a'),{country:'IN',city:'Bengaluru',timezone:'Asia/Kolkata'});
     Object.assign(sessions.find(r=>r.id==='public-b'),{timezone:'Europe/Berlin'});
+    // Machines: both of v1's public visits report the same graphics card, one other visitor another, a local visit a third.
+    for(const [id,gpu] of [['public-a','Apple GPU'],['public-b','Apple GPU'],['mention','Adreno (TM) 740'],['local','Mali-G78']])Object.assign(sessions.find(r=>r.id===id),{hardware:JSON.stringify({gpu,cores:8})});
     const events=sessions.flatMap(s=>['video_view','video_heartbeat','outbound_click'].map((action,i)=>({session_id:s.id,ts:s.started_at+1000+i,action,payload:JSON.stringify(action==='outbound_click'?{label:'Email'}:{videoId:'t1v1',seconds:['local','loopback','referrer','old-local'].includes(s.id)?100:10})})));
     events.push(...[
         ['public-a',100,'t1v1',true],['public-a',200,'t1v1',false],['public-a',300,'t1v2',true],
@@ -151,4 +153,10 @@ test('places group visits by country, and by time zone where no country was kept
     assert.deepEqual(places.find(p=>p.country==='IN'),{country:'IN',timezone:null,visits:1});
     assert.deepEqual(places.find(p=>p.timezone==='Europe/Berlin'),{country:null,timezone:'Europe/Berlin',visits:1});
     assert.equal(places.reduce((n,p)=>n+p.visits,0),5,'every visit in the period is counted once');
+});
+test('graphics cards count visitors, not visits, and leave out local ones when asked',async()=>{
+    const graphics=(await worker()('handleOverview','excludeLocal=1')).graphics;
+    assert.deepEqual(graphics.sort((a,b)=>a.gpu<b.gpu?-1:1),[{gpu:'Adreno (TM) 740',visitors:1},{gpu:'Apple GPU',visitors:1}]);
+    const all=(await worker()('handleOverview','')).graphics;
+    assert.ok(all.some(g=>g.gpu==='Mali-G78'));
 });

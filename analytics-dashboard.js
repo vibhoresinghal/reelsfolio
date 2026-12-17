@@ -7,6 +7,7 @@ const TOKEN_KEY = 'rf_analytics_token';
 const PAGE = 20;
 // Shared 24px icons keep navigation, actions and activity visually consistent.
 const ICONS = {
+    "chip": "<rect x=\"7\" y=\"7\" width=\"10\" height=\"10\" rx=\"1.5\"/><path d=\"M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4\"/>",
     "restore": "<path d=\"M3 12a9 9 0 1 0 3-6.7L3 8\"/><path d=\"M3 3v5h5\"/>",
     "block": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"m5.6 5.6 12.8 12.8\"/>",
     "trash": "<path d=\"M4 7h16M10 11v6m4-6v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3\"/>",
@@ -366,6 +367,44 @@ function renderPlaces(places) {
         .map(([n, label]) => shareRow({mark:icon('globe'), label, count:number(n), unit:n===1?'visit':'visits', unitIcon:'enter', share:total?n/total*100:0}));
     $('places').innerHTML = total ? shown.map(row).join('') + rest.join('') : '<p class="empty">No visits in this period</p>';
 }
+// A graphics card's plain name from what the browser reports:
+// "ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)" reads "Apple M1 Pro".
+function gpuName(raw) {
+    let name = String(raw || '').replace(/, or similar$/i, '').trim();
+    const angle = name.match(/^ANGLE \((.*)\)$/);
+    if (angle) { const parts = angle[1].split(', '); name = parts.length > 2 ? parts.slice(1, -1).join(', ') : parts[parts.length - 1]; }
+    if (/swiftshader|llvmpipe|software/i.test(name)) return 'Software rendering';
+    return name.replace(/^ANGLE Metal Renderer: /, '').replace(/\s*\(0x[0-9a-f]+\).*$/i, '').replace(/\s+(Direct3D|OpenGL|Vulkan|D3D).*$/i, '')
+        .replace(/\/PCIe.*$/i, '').replace(/\((R|TM|C)\)/gi, '').replace(/\s+/g, ' ').trim();
+}
+const hardwareOf = s => { const h = s && s.hardware; if (typeof h !== 'string') return h || {}; try { return JSON.parse(h) || {}; } catch (_) { return {}; } };
+// What a visit's machine reported, as label and value pairs; nothing for what its browser left out.
+function hardwareFacts(s) {
+    const h = hardwareOf(s), facts = [];
+    if (h.gpu) facts.push(['chip', 'Graphics', gpuName(h.gpu)]);
+    // Memory is rounded by the browser to a few steps and capped (at 8 GB in older Chrome, 32 in newer), so it reads as "about".
+    const power = [h.cores ? `${number(h.cores)} ${h.cores === 1 ? 'core' : 'cores'}` : '', h.memory ? `about ${h.memory} GB` : ''].filter(Boolean);
+    if (power.length) facts.push(['chip', 'Processor and memory', power.join(' · ')]);
+    const screen = [h.screen ? h.screen.replace('x', ' × ') + (h.dpr && h.dpr !== 1 ? ` @${h.dpr}x` : '') : '', h.hz ? `${h.hz} Hz` : ''].filter(Boolean);
+    if (screen.length) facts.push(['desktop', 'Screen', screen.join(' · ')]);
+    if (h.model) facts.push(['desktop', 'Model', h.model]);
+    return facts;
+}
+// Visitors by graphics card, the same card under one name however each browser spells it.
+function graphicsRows(graphics) {
+    const byName = new Map();
+    for (const row of graphics || []) { const name = gpuName(row.gpu); if (name) byName.set(name, (byName.get(name) || 0) + (Number(row.visitors) || 0)); }
+    const rows = [...byName].map(([name, n]) => ({name, n})).sort((a, b) => b.n - a.n || a.name.localeCompare(b.name));
+    return {rows, total: rows.reduce((sum, r) => sum + r.n, 0)};
+}
+function renderGraphics(graphics) {
+    const card = $('graphicsCard'); if (!card) return;
+    const {rows, total} = graphicsRows(graphics);
+    card.hidden = !total;
+    const line = (label, n) => shareRow({mark:icon('chip'), label, count:number(n), unit:n===1?'visitor':'visitors', unitIcon:'visits', share:total?n/total*100:0});
+    const more = rows.slice(8).reduce((sum, r) => sum + r.n, 0);
+    $('graphics').innerHTML = rows.slice(0, 8).map(r => line(r.name, r.n)).join('') + (more ? line(`${number(rows.length - 8)} more`, more) : '');
+}
 function renderFunnel(funnel) {
     const steps = funnelSteps(funnel);
     $('funnelCard').hidden = !funnel;
@@ -447,7 +486,7 @@ function renderOverview() {
     // Same row as a source, without the drill-in chevron: clicks have no visitor filter.
     $('outbound').innerHTML = outboundRows.length ? outboundRows.sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0)).map(r=>shareRow({mark:channelIcon(r.label),label:r.label,count:metricNumber(r.n),unit:Number(r.n)===1?'click':'clicks',unitIcon:'pointer',share:clickTotal?r.n/clickTotal*100:0})).join('') : '<p class="empty">No link clicks in this period</p>';
     renderFunnel(o.funnel);
-    renderPlaces(o.places);
+    renderPlaces(o.places); renderGraphics(o.graphics);
     renderCases(o.cases || []);
     const sources = groupedSources(o.sources || []).sort((a,b)=>(Number(b.n)||0)-(Number(a.n)||0));
     $('sources').innerHTML = sources.length ? sourceRows(sources) : '<p class="empty">No sources</p>';
@@ -851,7 +890,7 @@ function renderDeviceDetails(s, snapshot) {
     const timings=[['Server response',s.ttfb_ms??snapshot.ttfbMs],['First content',s.fcp_ms??snapshot.fcpMs],['Page loaded',s.load_ms??snapshot.loadMs]];
     const valid=v=>v!=null && v!=='' && Number.isFinite(Number(v)) && Number(v)>=0;
     const maximum=Math.max(1,...timings.filter(([,v])=>valid(v)).map(([,v])=>Number(v)));
-    const cards=[['traffic','Network',s.connection||snapshot.connection],['desktop','Browser size',s.viewport||snapshot.viewport],['globe','Timezone',s.timezone||snapshot.timezone],['globe','Language',s.language||snapshot.language]];
+    const cards=[['traffic','Network',s.connection||snapshot.connection],['desktop','Browser size',s.viewport||snapshot.viewport],['globe','Timezone',s.timezone||snapshot.timezone],['globe','Language',s.language||snapshot.language],...hardwareFacts(s)];
     return `<section class="device-insights" aria-label="Visit environment"><dl class="device-grid">${cards.map(([symbol,label,value])=>`<div>${icon(symbol)}<dt>${label}</dt><dd>${esc(value||'Not reported')}</dd></div>`).join('')}</dl><details class="visit-diagnostics"><summary><span>${icon('clock')} Page loading & visit details</span><span class="loading-peek">${valid(s.load_ms??snapshot.loadMs)?esc(milliseconds(Number(s.load_ms??snapshot.loadMs)))+' load':'View details'}</span></summary><div class="loading-profile"><h4>${icon('clock')} Page loading</h4><dl>${timings.map(([label,value])=>`<div><dt>${label}</dt><dd>${valid(value)?esc(milliseconds(Number(value))):'Not reported'}</dd><span class="loading-track" aria-hidden="true">${valid(value)?`<span style="width:${Number(value)/maximum*100}%"></span>`:''}</span></div>`).join('')}</dl></div><div class="technical-context"><dl><div><dt>Visit number</dt><dd>${esc(s.visit_number||'Not reported')}</dd></div></dl></div></details></section>`;
 }
 

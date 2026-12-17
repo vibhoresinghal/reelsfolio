@@ -964,7 +964,7 @@ async function ensureSchema(db) {
     }
     // Where a visit came from, as Cloudflare places the visitor's address: country (two letters), region and city.
     // Only these names are kept, never the address itself.
-    for (const column of ['country', 'region', 'city']) {
+    for (const column of ['country', 'region', 'city', 'hardware']) {
         try { await db.prepare(`ALTER TABLE sessions ADD COLUMN ${column} TEXT`).run(); } catch (_) { /* already there */ }
     }
     await db.prepare('CREATE INDEX IF NOT EXISTS idx_sessions_visitor ON sessions(visitor_id)').run();
@@ -1006,6 +1006,23 @@ function placeOf(request) {
 function cleanText(value, max = 180) {
     if (typeof value !== 'string') return '';
     return value.replace(/[\u0000-\u001F\u007F]/g, '').trim().slice(0, max);
+}
+
+// The visitor's machine, as the page reports it: graphics card, processor cores, memory (GB), screen, pixel density,
+// refresh rate and, from Chrome on Android, the phone's model. Kept as JSON in sessions.hardware; anything a browser
+// leaves out, or that is not what it should be, is dropped.
+function cleanHardware(value) {
+    if (!value || typeof value !== 'object') return '';
+    const within = (n, min, max) => typeof n === 'number' && Number.isFinite(n) && n >= min && n <= max;
+    const out = {};
+    const gpu = cleanText(value.gpu, 120); if (gpu) out.gpu = gpu;
+    if (within(value.cores, 1, 512)) out.cores = Math.round(value.cores);
+    if (within(value.memory, 0.25, 1024)) out.memory = value.memory;
+    if (typeof value.screen === 'string' && /^\d{2,5}x\d{2,5}$/.test(value.screen)) out.screen = value.screen;
+    if (within(value.dpr, 0.25, 10)) out.dpr = Math.round(value.dpr * 100) / 100;
+    if (within(value.hz, 20, 500)) out.hz = Math.round(value.hz);
+    const model = cleanText(value.model, 40); if (model) out.model = model;
+    return Object.keys(out).length ? JSON.stringify(out) : '';
 }
 
 function cleanInt(value, min, max) {
@@ -1067,8 +1084,8 @@ async function handleEvent(request, env, headers) {
             INSERT INTO sessions (
                 id, started_at, ended_at, referrer, landing_path, device, os, browser,
                 viewport, connection, language, timezone, reduced_motion, ttfb_ms, fcp_ms, load_ms, visitor_id,
-                country, region, city
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                country, region, city, hardware
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).bind(
             sessionId,
             ts,
@@ -1087,7 +1104,8 @@ async function handleEvent(request, env, headers) {
             cleanInt(sessionMeta.fcpMs, 0, 120000),
             cleanInt(sessionMeta.loadMs, 0, 180000),
             visitorId || null,
-            place.country, place.region, place.city
+            place.country, place.region, place.city,
+            cleanHardware(sessionMeta.hardware) || null
         ));
         // A visitor's first visit gives them the next guest number; later visits change nothing.
         if (visitorId && !isLocalUrl(sessionMeta.landingPath) && !isLocalUrl(sessionMeta.referrer)) {
@@ -1112,7 +1130,8 @@ async function handleEvent(request, env, headers) {
                     fcp_ms = COALESCE(?, fcp_ms),
                     load_ms = COALESCE(?, load_ms),
                     visitor_id = COALESCE(NULLIF(visitor_id, ''), ?),
-                    country = COALESCE(country, ?), region = COALESCE(region, ?), city = COALESCE(city, ?)
+                    country = COALESCE(country, ?), region = COALESCE(region, ?), city = COALESCE(city, ?),
+                    hardware = COALESCE(NULLIF(?, ''), hardware)
                 WHERE id = ?
             `).bind(
                 ts,
@@ -1128,6 +1147,7 @@ async function handleEvent(request, env, headers) {
                 cleanInt(sessionMeta.loadMs, 0, 180000),
                 visitorId || null,
                 place.country, place.region, place.city,
+                cleanHardware(sessionMeta.hardware),
                 sessionId
             ));
         } else {
@@ -1276,6 +1296,7 @@ async function handleOverview(url, env, headers) {
         commented,
         prevLikes,
         places,
+        graphics,
     ] = await env.ANALYTICS.batch([
         prepare('SELECT COUNT(*) AS n FROM sessions WHERE started_at >= ?').bind(since),
         prepare(`
@@ -1420,6 +1441,12 @@ async function handleOverview(url, env, headers) {
             FROM sessions WHERE started_at >= ?
             GROUP BY 1, 2 ORDER BY visits DESC LIMIT 200
         `).bind(since),
+        // Their graphics cards, as reported, by how many visitors have each. The dashboard tidies the names.
+        prepare(`
+            SELECT json_extract(hardware, '$.gpu') AS gpu, COUNT(DISTINCT COALESCE(NULLIF(visitor_id, ''), id)) AS visitors
+            FROM sessions WHERE started_at >= ? AND hardware IS NOT NULL
+            GROUP BY 1 ORDER BY visitors DESC LIMIT 200
+        `).bind(since),
     ]);
 
     const watchRows = watch.results || [];
@@ -1466,6 +1493,7 @@ async function handleOverview(url, env, headers) {
             .map(([label, n]) => ({ label, n }))
             .sort((a, b) => b.n - a.n),
         outbound: outboundRows,
+        graphics: (graphics.results || []).filter(row => row.gpu).map(row => ({ gpu: row.gpu, visitors: Number(row.visitors) || 0 })),
         places: (places.results || []).map(row => ({ country: row.country || null, timezone: row.timezone || null, visits: Number(row.visits) || 0 })),
         funnel: {
             visits: visits.results[0]?.n || 0,
@@ -1576,6 +1604,7 @@ async function handleVisitorDetail(visitorId, url, env, headers) {
             s.fcp_ms,
             s.load_ms,
             s.visitor_id,
+            s.hardware,
             (SELECT COUNT(*) FROM events e WHERE e.session_id = s.id) AS event_count,
             (
                 SELECT e.action FROM events e
@@ -1648,6 +1677,7 @@ async function handleSessionList(url, env, headers) {
             s.referrer,
             s.landing_path,
             s.visitor_id,
+            s.hardware,
             s.timezone,
             s.country,
             s.region,
@@ -1797,6 +1827,7 @@ async function decorateGuests(db, sessions, excludeLocal = false) {
             ...session,
             guest_number: guestByVid.get(vid) || null,
             is_local: isLocalUrl(session.landing_path) || isLocalUrl(session.referrer),
+            hardware: typeof session.hardware === 'string' ? safeParse(session.hardware) : session.hardware || null,
             guest_name: names.get(vid) || null,
             visit_number: visitNumber,
             visit_count: kin.length,
