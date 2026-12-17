@@ -66,7 +66,7 @@ function worker() {
         assert.equal(result.status,0,result.stderr);
         return JSON.parse(result.stdout);
     };
-    const db={prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async all(){return run([this])[0];},async first(){return run([this])[0].results[0]||null;}};},async batch(queries){return run(queries);}};
+    const db={prepare(sql){return {sql,args:[],bind(...args){this.args=args;return this;},async all(){return run([this])[0];},async run(){return run([this])[0];},async first(){return run([this])[0].results[0]||null;}};},async batch(queries){return run(queries);}};
     const context=vm.createContext({URL,URLSearchParams,Response,Headers,Date,console,crypto,TextEncoder,env:{ANALYTICS:db}});
     vm.runInContext(fs.readFileSync(require.resolve('../cloudflare-worker.js'),'utf8').replace('export default','const worker ='),context);
     return async (fn,query)=>{

@@ -383,6 +383,8 @@ test('your name for a visitor beats theirs, in visits and in comments, and clear
     app.run(`globalThis.g={key:'visitor-aaaaaa',visits:[{guest_name:'Kabir'}],latest:{guest_number:7}};globalThis.h={key:'visitor-bbbbbb',visits:[{}],latest:{guest_number:7}};`);
     assert.equal(app.run('guestName(g)'),'Kabir');
     assert.equal(app.run('guestName(h)'),'Guest 7');
+    assert.equal(app.run(`guestName({key:'visitor-cccccc',visits:[{is_local:true}],latest:{is_local:true}})`),'Local','a visit on this machine has no number');
+    assert.equal(app.run(`guestName({key:'visitor-dddddd',visits:[{}],latest:{guest_number:12345}})`),'Guest 12,345');
     app.run(`labels={'visitor-aaaaaa':'Priya, Stripe','visitor-bbbbbb':'Recruiter'};`);
     assert.equal(app.run('guestName(g)'),'Priya, Stripe');
     assert.equal(app.run('autoName(g)'),'Kabir');

@@ -178,7 +178,9 @@ const projectCategory = id => id === 'landing' ? 'Introduction' : id.startsWith(
 const commenterName = group => (group.visits || [group.latest]).map(s => s.guest_name).find(Boolean);
 // Names you give visitors in the dashboard (visitor id → name), kept by the worker. Yours beats theirs.
 let labels = {};
-const autoName = group => commenterName(group) || (group.latest.guest_number ? 'Guest ' + group.latest.guest_number : 'Guest');
+// Unnamed visitors go by their number in order of arrival. Visits made on this machine (localhost) have none and read "Local".
+const localGuest = group => (group.visits || [group.latest]).some(s => s.is_local);
+const autoName = group => commenterName(group) || (group.latest.guest_number ? 'Guest ' + number(group.latest.guest_number) : localGuest(group) ? 'Local' : 'Guest');
 const guestName = group => labels[group.key] || autoName(group);
 const returningGuest = group => group.visits.some(s => Number(s.visit_number) > 1 && !s.is_tab);
 
@@ -1032,7 +1034,7 @@ function periodStart() {
     else start.setDate(start.getDate() - (range === '30d' ? 30 : 7));
     return start.getTime();
 }
-const commenterLabel = c => c.author ? 'You' : ((c.visitorId && labels[c.visitorId]) || c.name || (c.guest ? 'Guest ' + c.guest : 'Guest'));
+const commenterLabel = c => c.author ? 'You' : ((c.visitorId && labels[c.visitorId]) || c.name || (c.guest ? 'Guest ' + number(c.guest) : c.visitorId && guestGroups().some(g => g.key === c.visitorId && localGuest(g)) ? 'Local' : 'Guest'));
 const commenterKey = c => c.author ? 'author' : (c.visitorId || (c.name ? 'name:' + c.name.toLowerCase() : 'id:' + c.id));
 const AVATAR_TONES = ['blue','purple','amber','sage','rose'];
 function commenterMark(c, size = '') {

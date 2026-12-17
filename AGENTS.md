@@ -80,7 +80,12 @@ Keep these when changing the page:
 - The dashboard's Comments tab lists them all and can hide or show one (`/analytics/comments`, token needed).
   Each carries its like count; the tab can order them by most liked, and the Overview's Comments figure shows the total.
 - A visitor who signed a visible comment goes by that name in the dashboard (their latest), instead of
-  "Visitor 12", and can be searched by it. Comments carry the same analytics visitor id as the visits.
+  "Guest 12", and can be searched by it. Comments carry the same analytics visitor id as the visits.
+- An unnamed visitor is "Guest" and their number in order of arrival: Guest 1 is the first visitor the site had,
+  with no upper limit, so the newest guest's number is how many have come. The worker keeps it (table `visitors`,
+  given on a visitor's first visit; `numberVisitors` fills in older ones when the dashboard reads) and sends it
+  with comments (`guest`), so the site and the dashboard agree. Visits on localhost get no number and show as
+  "Local" in the dashboard. To start again from 1, empty `visitors` along with `sessions` and `events`.
 - To try it against a worker running on this machine, set localStorage `reelfolio.worker` to its address on
   the local page; the comments script and the dashboard both use it there, and nowhere else.
 

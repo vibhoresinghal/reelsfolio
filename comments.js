@@ -145,14 +145,9 @@
         if (comment.author) { icon.classList.add('vc-author-mark'); icon.textContent = 'VS'; icon.insertAdjacentHTML('beforeend', authorTick()); }
         else icon.innerHTML = avatar(seedFor(comment));
     }
-    // An unnamed visitor is "Guest" and a number from their avatar seed, worked out as the worker does (guestNumber
-    // in cloudflare-worker.js), so the dashboard knows them by the same number.
-    const guestNumber = seed => {
-        const text = String(seed || '');
-        const n = /^[0-9a-f]{8}/i.test(text) ? parseInt(text.slice(0, 8), 16)
-            : [...text].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
-        return 100 + n % 900;
-    };
+    // An unnamed visitor is "Guest" and their number in order of arrival, which the worker keeps and sends (`guest`),
+    // so the dashboard knows them by the same one. A visitor the worker has not numbered is plain "Guest".
+    const guestLabel = comment => comment.guest ? `Guest ${Number(comment.guest).toLocaleString('en-US')}` : 'Guest';
     function metaFor(comment) {
         const meta = document.createElement('span');
         meta.className = 'vc-visitor-meta';
@@ -166,7 +161,7 @@
             meta.append(name, label);
             return meta;
         }
-        meta.dataset.name = comment.name || `Guest ${guestNumber(comment.seed || String(comment.id))}`;
+        meta.dataset.name = comment.name || guestLabel(comment);
         meta.dataset.time = comment.time;
         const when = document.createElement('span');
         when.className = 'vc-meta-soft vc-meta-time';

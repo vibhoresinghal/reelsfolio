@@ -96,3 +96,10 @@ CREATE TABLE IF NOT EXISTS push_subscriptions (
   created_at INTEGER NOT NULL
 );
 CREATE TABLE IF NOT EXISTS push_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+-- Guests in the order they first came: number 1 is the first visitor the site had. Visits on localhost get none.
+CREATE TABLE IF NOT EXISTS visitors (
+    number INTEGER PRIMARY KEY AUTOINCREMENT,
+    visitor_id TEXT NOT NULL UNIQUE,
+    first_seen INTEGER NOT NULL
+);

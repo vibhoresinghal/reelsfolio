@@ -166,7 +166,7 @@ test('blocking someone hides what they posted and quietly hides what they post n
 
     const blocks = (await w.call('GET', '/analytics/blocks', undefined, auth)).body.blocks;
     assert.equal(blocks.length, 1);
-    assert.match(blocks[0].label, /^Guest \d{3}$/);
+    assert.equal(blocks[0].label, 'Guest', 'no visit, so no number');
     assert.equal(blocks[0].comments, 4);
 
     assert.equal((await w.call('POST', '/analytics/blocks/remove', {id: blocks[0].id}, auth)).status, 200);
@@ -464,4 +464,49 @@ test('a burst of actions writes the visit once; its end moves on in ten-second s
     assert.equal(db.prepare('SELECT ended_at FROM sessions').get().ended_at, t0 + 15000, 'a late, older event does not pull the end back');
     const indexes = db.prepare("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'events'").all().map(r => r.name).sort();
     assert.deepEqual(indexes, ['idx_events_action_ts', 'idx_events_session']);
+});
+
+test('guests are numbered in the order they first came, on the site and in the dashboard, and local visits are left out', async () => {
+    const w = worker();
+    const auth = {Authorization: 'Bearer secret'};
+    await w.call('GET', '/analytics/comments', undefined, auth);   // sets up the tables
+    // Two visitors from before the numbering began, the later one stored first.
+    const old = w.database.db.prepare('INSERT INTO sessions (id, started_at, visitor_id, landing_path) VALUES (?, ?, ?, ?)');
+    old.run('session-old222', Date.now() - 80000, 'visitor-second', 'https://vibhoresinghal.com/reelsfolio/');
+    old.run('session-old111', Date.now() - 90000, 'visitor-first1', 'https://vibhoresinghal.com/reelsfolio/');
+    let at = Date.now() - 60000;
+    const visit = (sessionId, visitorId, landingPath = 'https://vibhoresinghal.com/reelsfolio/') =>
+        w.call('POST', '/events', {sessionId, action: 'session_start', visitorId, ts: at += 1000, session: {landingPath}});
+    await visit('session-new333', 'visitor-third1');
+    await visit('session-local1', 'visitor-local1', 'http://localhost:8765/');
+    await visit('session-new334', 'visitor-third1');   // a second visit changes nothing
+    await visit('session-new444', 'visitor-fourth');
+    const numbers = Object.fromEntries(w.database.db.prepare('SELECT visitor_id, number FROM visitors').all().map(r => [r.visitor_id, r.number]));
+    assert.deepEqual(numbers, {'visitor-first1': 1, 'visitor-second': 2, 'visitor-third1': 3, 'visitor-fourth': 4});
+
+    const sessions = (await w.call('GET', '/analytics/sessions?range=7d', undefined, auth)).body.sessions;
+    const shown = Object.fromEntries(sessions.map(s => [s.visitor_id, s.guest_number]));
+    assert.deepEqual(shown, {'visitor-first1': 1, 'visitor-second': 2, 'visitor-third1': 3, 'visitor-fourth': 4, 'visitor-local1': null});
+    assert.deepEqual(sessions.filter(s => s.is_local).map(s => s.visitor_id), ['visitor-local1']);
+
+    const posted = await post(w, {text: 'No name here', visitorId: 'visitor-fourth'});
+    assert.equal(posted.body.comment.guest, 4, 'their own comment comes back numbered');
+    await post(w, {text: 'Never visited', visitorId: 'visitor-nobody'}, '5.5.5.5');
+    w.run('commentsMemo = { value: null, at: 0 }');
+    const site = (await w.call('GET', '/comments/all')).body.t1v1;
+    assert.deepEqual(site.map(c => [c.text, c.guest]), [['No name here', 4], ['Never visited', undefined]]);
+    const list = (await w.call('GET', '/analytics/comments', undefined, auth)).body.comments;
+    assert.deepEqual(list.map(c => [c.text, c.guest]).sort(), [['Never visited', null], ['No name here', 4]]);
+});
+
+test('a visitor numbered late by the dashboard takes the next number, never an earlier one', async () => {
+    const w = worker();
+    const auth = {Authorization: 'Bearer secret'};
+    const visit = (sessionId, visitorId) => w.call('POST', '/events', {sessionId, action: 'session_start', visitorId,
+        session: {landingPath: 'https://vibhoresinghal.com/reelsfolio/'}});
+    await visit('session-aaaaaa', 'visitor-aaaaaa');
+    await visit('session-bbbbbb', undefined);           // a visit with no visitor id
+    await visit('session-cccccc', 'visitor-cccccc');
+    const sessions = (await w.call('GET', '/analytics/sessions?range=7d', undefined, auth)).body.sessions;
+    assert.deepEqual(Object.fromEntries(sessions.map(s => [s.id, s.guest_number])), {'session-aaaaaa': 1, 'session-cccccc': 2, 'session-bbbbbb': 3});
 });

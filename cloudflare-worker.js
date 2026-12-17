@@ -253,6 +253,7 @@ async function ensureCommentsTable(env) {
             )
         `),
         env.ANALYTICS.prepare('CREATE INDEX IF NOT EXISTS idx_comment_likes_ip ON comment_likes(ip_hash, created_at)'),
+        env.ANALYTICS.prepare(VISITORS_TABLE),
     ]);
     commentsTableReady = true;
 }
@@ -269,19 +270,46 @@ async function sha256(text) {
     return [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, '0')).join('');
 }
 
-// A visitor who leaves no name goes by "Guest" and a number from 100 to 999, worked out from their avatar seed (the
-// start of a SHA-256 of their analytics visitor id), so it is the same on every reel and in the dashboard, and says
-// nothing about how many people have visited. comments.js works it out the same way.
-const guestNumber = seed => {
-    const text = String(seed || '');
-    const n = /^[0-9a-f]{8}/i.test(text) ? parseInt(text.slice(0, 8), 16)
-        : [...text].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7);
-    return 100 + n % 900;
-};
+// A visitor who leaves no name goes by "Guest" and their number: 1 for the first visitor the site ever had, 2 for
+// the second, and so on without end, so the newest guest's number is how many have come. Table `visitors` keeps
+// it, by analytics visitor id (or the visit's id, for the few visits that carry none). Visits made on this
+// machine (localhost) are not numbered.
+const VISITORS_TABLE = `
+    CREATE TABLE IF NOT EXISTS visitors (
+        number INTEGER PRIMARY KEY AUTOINCREMENT,
+        visitor_id TEXT NOT NULL UNIQUE,
+        first_seen INTEGER NOT NULL
+    )
+`;
+const GUEST_NUMBER_SQL = '(SELECT v.number FROM visitors v WHERE v.visitor_id = comments.visitor_id)';
+const guestLabel = number => number ? 'Guest ' + Number(number).toLocaleString('en-US') : 'Guest';
+const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+function isLocalUrl(value) {
+    try { const url = new URL(String(value || '')); return /^https?:$/.test(url.protocol) && LOCAL_HOSTS.includes(url.hostname.toLowerCase()); }
+    catch (_) { return false; }
+}
+async function guestNumberOf(db, visitorId) {
+    if (!visitorId) return null;
+    const row = await db.prepare('SELECT number FROM visitors WHERE visitor_id = ?').bind(visitorId).first().catch(() => null);
+    return row ? row.number : null;
+}
+// Numbers every visitor who has none yet, in the order they first came. Visits from before the numbering began,
+// and the few whose visitor id arrived late, get theirs here, when the dashboard next reads.
+async function numberVisitors(db) {
+    const key = visitorKeySql();
+    await db.prepare(`
+        INSERT INTO visitors (visitor_id, first_seen)
+        SELECT vid, first FROM (
+            SELECT ${key} AS vid, MIN(started_at) AS first FROM sessions WHERE NOT ${localSessionSql()} GROUP BY ${key}
+        ) WHERE vid NOT IN (SELECT visitor_id FROM visitors)
+        ORDER BY first ASC, vid ASC
+    `).run();
+}
 
 function publicComment(row) {
     return { id: row.id, videoId: row.video_id, text: row.text, name: row.name || '', time: row.created_at,
-        seed: row.avatar_seed || String(row.id), ...(row.author ? { author: true } : {}),
+        seed: row.avatar_seed || String(row.id), ...(row.guest ? { guest: Number(row.guest) } : {}),
+        ...(row.author ? { author: true } : {}),
         ...(row.likes ? { likes: Number(row.likes) } : {}) };
 }
 
@@ -291,7 +319,8 @@ async function loadComments(env) {
     const now = Date.now();
     if (commentsMemo.value && now - commentsMemo.at < 5000) return commentsMemo.value;
     const result = await env.ANALYTICS.prepare(`
-        SELECT id, video_id, text, name, avatar_seed, created_at, (ip_hash = 'author') AS author, l.n AS likes
+        SELECT id, video_id, text, name, avatar_seed, created_at, (ip_hash = 'author') AS author, l.n AS likes,
+            ${GUEST_NUMBER_SQL} AS guest
         FROM comments LEFT JOIN (SELECT comment_id, COUNT(*) AS n FROM comment_likes GROUP BY comment_id) l ON l.comment_id = id
         WHERE status = 'visible' ORDER BY created_at ASC, id ASC LIMIT 5000
     `).all();
@@ -355,7 +384,7 @@ async function handleCommentPost(request, env, headers, ctx) {
         const sending = notifyComment(env, { ...row, visitor_id: visitorId }).catch(error => console.error('Comment notification failed', error));
         if (ctx && ctx.waitUntil) ctx.waitUntil(sending); else await sending;
     }
-    return json({ comment: publicComment(row) }, 200, headers);
+    return json({ comment: publicComment({ ...row, guest: await guestNumberOf(env.ANALYTICS, visitorId) }) }, 200, headers);
 }
 
 // { commentId, visitorId, liked }: sets whether this visitor likes the comment, rather than adding one, so a repeat
@@ -403,7 +432,7 @@ async function handleCommentList(url, env, headers) {
     const after = Number.isFinite(beforeTime) && Number.isFinite(beforeId) && beforeTime > 0;
     const result = await env.ANALYTICS.prepare(`
         SELECT id, video_id AS videoId, text, name, visitor_id AS visitorId, avatar_seed, created_at AS time, status,
-            (ip_hash = 'author') AS author,
+            (ip_hash = 'author') AS author, ${GUEST_NUMBER_SQL} AS guest,
             (SELECT COUNT(*) FROM comment_likes l WHERE l.comment_id = comments.id) AS likes,
             (SELECT b.id FROM comment_blocks b WHERE b.ip_hash = comments.ip_hash
                 OR (b.visitor_id IS NOT NULL AND b.visitor_id = comments.visitor_id) LIMIT 1) AS blockId
@@ -411,8 +440,8 @@ async function handleCommentList(url, env, headers) {
         ORDER BY created_at DESC, id DESC LIMIT ${limit + 1}
     `).bind(...(after ? [beforeTime, beforeId] : [])).all();
     const rows = result.results || [];
-    const comments = rows.slice(0, limit).map(({ avatar_seed: seed, author, blockId, likes, ...row }) =>
-        ({ ...row, likes: Number(likes) || 0, guest: guestNumber(seed || String(row.id)), ...(author ? { author: true } : {}), ...(blockId && !author ? { blockId } : {}) }));
+    const comments = rows.slice(0, limit).map(({ avatar_seed: seed, author, blockId, likes, guest, ...row }) =>
+        ({ ...row, likes: Number(likes) || 0, guest: Number(guest) || null, ...(author ? { author: true } : {}), ...(blockId && !author ? { blockId } : {}) }));
     const last = comments[comments.length - 1];
     return json({ comments, next: rows.length > limit && last ? `${last.time}:${last.id}` : null }, 200, headers);
 }
@@ -451,7 +480,7 @@ async function handleBlockAdd(request, env, headers) {
     if (!comment) return json({ error: 'Not found' }, 404, headers);
     if (comment.ip_hash === 'author') return json({ error: 'You cannot block yourself' }, 400, headers);
     const ipHash = comment.ip_hash && comment.ip_hash !== 'unknown' ? comment.ip_hash : null;
-    const label = comment.name || 'Guest ' + guestNumber(comment.avatar_seed || String(comment.id));
+    const label = comment.name || guestLabel(await guestNumberOf(env.ANALYTICS, comment.visitor_id));
     const block = await env.ANALYTICS.prepare(`
         INSERT INTO comment_blocks (visitor_id, ip_hash, label, created_at) VALUES (?, ?, ?, ?)
         RETURNING id, label, created_at AS time
@@ -601,7 +630,7 @@ async function notifyComment(env, row) {
     if (!wanted) return;
     // Your own name for them first, then the one they signed with.
     const label = row.visitor_id ? await db.prepare('SELECT label FROM visitor_labels WHERE visitor_id = ?').bind(row.visitor_id).first().catch(() => null) : null;
-    const who = label?.label || row.name || `Guest ${guestNumber(row.avatar_seed || String(row.id))}`;
+    const who = label?.label || row.name || guestLabel(await guestNumberOf(db, row.visitor_id));
     const where = (await projectNames())[row.video_id];
     await pushToAll(env, 'comments', {
         title: where ? `${who} · ${where}` : `${who} commented`,
@@ -925,6 +954,7 @@ async function ensureSchema(db) {
                 updated_at INTEGER NOT NULL
             )
         `),
+        db.prepare(VISITORS_TABLE),
     ]);
 
     try {
@@ -1059,6 +1089,13 @@ async function handleEvent(request, env, headers) {
             visitorId || null,
             place.country, place.region, place.city
         ));
+        // A visitor's first visit gives them the next guest number; later visits change nothing.
+        if (visitorId && !isLocalUrl(sessionMeta.landingPath) && !isLocalUrl(sessionMeta.referrer)) {
+            // Before the first number is given, the visitors from before the numbering began take theirs, in order.
+            if (!(await env.ANALYTICS.prepare('SELECT 1 FROM visitors LIMIT 1').first())) await numberVisitors(env.ANALYTICS);
+            // (Not INSERT OR IGNORE: a refused row would still use up a number.)
+            statements.push(env.ANALYTICS.prepare('INSERT INTO visitors (visitor_id, first_seen) SELECT ?1, ?2 WHERE NOT EXISTS (SELECT 1 FROM visitors WHERE visitor_id = ?1)').bind(visitorId, ts));
+        }
     } else {
         if (action === 'session_start') {
             statements.push(env.ANALYTICS.prepare(`
@@ -1694,7 +1731,7 @@ async function attachPaths(db, sessions) {
 }
 
 // The name a visitor last signed a visible comment with, by analytics visitor id. Comments carry the same id the
-// visits do, so the dashboard can call a commenter by the name they gave instead of "Guest 115".
+// visits do, so the dashboard can call a commenter by the name they gave instead of "Guest 12".
 async function commentNames(db, vids) {
     const names = new Map();
     const ids = vids.filter(Boolean);
@@ -1728,9 +1765,15 @@ async function decorateGuests(db, sessions, excludeLocal = false) {
     if (!sessions.length) return sessions;
 
     const vids = [...new Set(sessions.map(visitorKeyOf))];
-    // The same guest number their comments carry (guestNumber), not an order of arrival.
-    const guestByVid = new Map(await Promise.all(vids.map(async vid => [vid, guestNumber((await sha256(vid)).slice(0, 12))])));
     const placeholders = vids.map(() => '?').join(',');
+    // Their number by order of arrival, the same one their comments carry. Visits on this machine have none.
+    const readNumbers = async () => new Map(((await db.prepare(`SELECT visitor_id, number FROM visitors WHERE visitor_id IN (${placeholders})`)
+        .bind(...vids).all()).results || []).map(row => [row.visitor_id, row.number]));
+    let guestByVid = await readNumbers();
+    if (sessions.some(s => !guestByVid.has(visitorKeyOf(s)) && !isLocalUrl(s.landing_path) && !isLocalUrl(s.referrer))) {
+        await numberVisitors(db);
+        guestByVid = await readNumbers();
+    }
     const family = await db.prepare(`
         SELECT id, started_at, ended_at, COALESCE(NULLIF(visitor_id, ''), id) AS vid
         FROM sessions
@@ -1753,6 +1796,7 @@ async function decorateGuests(db, sessions, excludeLocal = false) {
         return {
             ...session,
             guest_number: guestByVid.get(vid) || null,
+            is_local: isLocalUrl(session.landing_path) || isLocalUrl(session.referrer),
             guest_name: names.get(vid) || null,
             visit_number: visitNumber,
             visit_count: kin.length,
