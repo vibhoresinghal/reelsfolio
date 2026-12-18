@@ -1458,6 +1458,15 @@ async function handleOverview(url, env, headers) {
             GROUP BY 1 ORDER BY visitors DESC LIMIT 200
         `).bind(since),
     ]);
+    // Today's chart is drawn by the hour, in the reader's own time zone: distinct visitors in each hour.
+    const hourly = range === 'today' ? await prepare(`
+            SELECT CAST(strftime('%H', started_at / 1000, 'unixepoch', ?) AS INTEGER) AS hour,
+                   COUNT(DISTINCT ${visitorKey}) AS n
+            FROM sessions
+            WHERE started_at >= ?
+            GROUP BY hour
+            ORDER BY hour
+        `).bind(tzModifier, since).all() : null;
 
     const watchRows = watch.results || [];
     const watchSeconds = watchRows.reduce((sum, row) => sum + (Number(row.seconds) || 0), 0);
@@ -1496,6 +1505,7 @@ async function handleOverview(url, env, headers) {
             linkedin: changePct(linkedin, (prevOutbound.results || []).find((row) => String(row.label || '').toLowerCase() === 'linkedin')?.n || 0),
         },
         daily: daily.results || [],
+        ...(hourly ? { hourly: hourly.results || [] } : {}),
         clips: clips.results || [],
         newLikes: newLikes.results || [],
         watch: watchRows,

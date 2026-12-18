@@ -72,7 +72,7 @@ function worker() {
     const context=vm.createContext({URL,URLSearchParams,Response,Headers,Date,console,crypto,TextEncoder,env:{ANALYTICS:db}});
     vm.runInContext(fs.readFileSync(require.resolve('../cloudflare-worker.js'),'utf8').replace('export default','const worker ='),context);
     return async (fn,query)=>{
-        const response=await vm.runInContext(`${fn}(new URL('https://test/analytics?range=7d&tz=0&${query}'),env,{})`,context);
+        const response=await vm.runInContext(`${fn}(new URL('https://test/analytics?${/range=/.test(query)?'':'range=7d&'}tz=0&${query}'),env,{})`,context);
         return response.json();
     };
 }
@@ -159,4 +159,10 @@ test('graphics cards count visitors, not visits, and leave out local ones when a
     assert.deepEqual(graphics.sort((a,b)=>a.gpu<b.gpu?-1:1),[{gpu:'Adreno (TM) 740',visitors:1},{gpu:'Apple GPU',visitors:1}]);
     const all=(await worker()('handleOverview','')).graphics;
     assert.ok(all.some(g=>g.gpu==='Mali-G78'));
+});
+
+test('today comes with visitors by hour; longer periods do not',async()=>{
+    const today=await worker()('handleOverview','range=today&excludeLocal=1');
+    assert.ok(Array.isArray(today.hourly));
+    assert.equal((await worker()('handleOverview','range=all')).hourly,undefined);
 });

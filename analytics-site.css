@@ -223,6 +223,52 @@ html.is-dark .overview-story .up { color: #9cc39f; }
 .chart-axis { display: flex; justify-content: space-between; color: var(--quiet); font-size: 11px; }
 .chart-readout strong { font-family: var(--display); font-weight: 400; }
 
+/* Visits by hour and by day (chartMarkup): columns over a strip shaded by how busy each was, the picked one red. */
+.vchart { --heat: #e5533d; --gap: 2px; --break: 6px; margin-top: 14px; user-select: none; -webkit-user-select: none; }
+.vchart.is-days { --gap: 5px; --break: 9px; }
+.vchart-plot, .vchart-strip, .vchart-labels { display: flex; gap: var(--gap); }
+.vchart-plot { height: 140px; touch-action: pan-y; }
+.vchart-col { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; cursor: pointer; }
+.vchart .is-break { margin-left: var(--break); }
+.vchart .is-future { cursor: default; }
+.vchart-num { margin-bottom: 5px; color: var(--quiet); font: 500 10px/1 Inter, sans-serif; font-variant-numeric: tabular-nums; }
+.vchart-col.is-zero .vchart-num { color: color-mix(in srgb, var(--quiet) 50%, transparent); }
+.vchart-col.is-on .vchart-num { color: var(--ink); font-weight: 600; }
+/* Hours: a square dot per step, at most 10 px, so twelve fit the plot. */
+.vchart-dots { display: flex; flex-direction: column-reverse; align-items: center; gap: 2px; width: 100%; }
+.vchart-dots i { width: min(100%, 10px); aspect-ratio: 1; background: color-mix(in srgb, var(--ink) 22%, transparent); }
+@media (min-width: 801px) { .vchart-dots i { width: 100%; aspect-ratio: auto; height: 9px; border-radius: 1px; } }
+.vchart-col.is-on .vchart-dots i { background: var(--heat); }
+.vchart-col.is-on .vchart-dots i:nth-child(even) { background: color-mix(in srgb, var(--heat) 60%, #000); }
+/* Days: one block, its height a share of the plot below the count. */
+.vchart-bar { width: 100%; height: calc(var(--p) * (100% - 15px)); min-height: 0; border-radius: 4px 4px 2px 2px; background: color-mix(in srgb, var(--ink) 22%, transparent); }
+.vchart-col.is-on .vchart-bar { background: var(--heat); }
+.vchart-strip { margin-top: 6px; }
+.vchart-tile { flex: 1; min-width: 0; height: 10px; border-radius: 2px; background: color-mix(in srgb, var(--ink) 7%, transparent); display: grid; place-items: center; color: var(--quiet); font: 500 10px/1 Inter, sans-serif; font-variant-numeric: tabular-nums; cursor: pointer; }
+.vchart.is-days .vchart-tile { height: 18px; border-radius: 3px; }
+/* A few days on a wide card would make slabs: a day is at most 48 px wide, and the row starts at the left. */
+.vchart.is-days .vchart-col, .vchart.is-days .vchart-tile, .vchart.is-days .vchart-labels span { max-width: 48px; }
+.vchart-tile[data-heat="1"] { background: color-mix(in srgb, var(--heat) 25%, transparent); color: var(--ink); }
+.vchart-tile[data-heat="2"] { background: color-mix(in srgb, var(--heat) 48%, transparent); color: var(--ink); }
+.vchart-tile[data-heat="3"] { background: color-mix(in srgb, var(--heat) 74%, transparent); color: #fff; }
+.vchart-tile[data-heat="4"] { background: var(--heat); color: #fff; }
+.vchart-tile.is-on { outline: 1.5px solid var(--ink); outline-offset: 1px; }
+.vchart-tile.is-future { background: none; outline: 1px dashed var(--line); outline-offset: -1px; }
+.vchart-labels { margin-top: 7px; color: var(--quiet); font-size: 11px; }
+.vchart-labels span { flex: 1; min-width: 0; white-space: nowrap; }
+.vchart.is-days .vchart-labels span { text-align: center; font-size: 10px; }
+.vchart-labels b { font-weight: inherit; }
+.vchart-labels em { display: none; font-style: normal; }
+.vchart-labels .is-weekend { color: color-mix(in srgb, var(--quiet) 55%, transparent); }
+/* Many days: the columns are too narrow for counts and dates, so only the picked day keeps its count. */
+.vchart.is-dense { --gap: 2px; --break: 4px; }
+.vchart.is-dense .vchart-col:not(.is-on) .vchart-num { visibility: hidden; }
+.vchart.is-dense .vchart-tile { font-size: 0; }
+.vchart.is-dense .vchart-labels b { display: none; }
+.vchart.is-dense .vchart-labels em { display: block; text-align: left; overflow: visible; }
+.vchart.is-dense .vchart-labels span { overflow: visible; }
+.vchart.is-dense .vchart-labels em[hidden] { display: none; }
+
 /* Preview rows on the overview. */
 .preview-row { display: grid !important; grid-template-columns: auto minmax(0, 1fr) auto !important; align-items: center; gap: 12px !important; width: 100%; padding: 11px 0 !important; border: 0 !important; border-bottom: 1px solid var(--line) !important; border-radius: 0 !important; background: none !important; text-align: left; color: var(--ink); }
 .preview-row:last-child { border-bottom: 0 !important; }
@@ -502,3 +548,7 @@ html.is-dark { --heart: #ef7d69; }
 /* Case studies card: a quiet line under each row with time open and how many read on. */
 #funnelCard, #casesCard { margin-top: 36px; }
 .case-note { margin: -4px 0 12px 46px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+
+/* LinkedIn's mark: its letters in its blue. */
+.channel-icon .brand-linkedin { fill: #0a66c2; }
+html.is-dark .channel-icon .brand-linkedin { fill: #4a9be8; }

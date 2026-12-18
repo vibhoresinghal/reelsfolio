@@ -115,7 +115,8 @@ function browserBadge(browser, os) {
     return '<span class="browser-badge" role="img" aria-label="' + esc(label) + '" title="' + esc(label) + '">' + (platform ? platformIcon(os) + '<span class="browser-corner" aria-hidden="true">' + browserMark + '</span>' : browserMark) + '</span>';
 }
 const BRAND_MARKS = {
-    linkedin: '<rect x="2" y="2" width="20" height="20" rx="3" fill="#83b6d1"/><path fill="#102219" d="M6 10h3v8H6zm1.5-4.3a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2M11 10h2.8v1.1c.5-.8 1.3-1.3 2.5-1.3 2.4 0 3.2 1.5 3.2 3.7V18h-3v-4c0-1.1-.2-1.8-1.3-1.8-1.1 0-1.3.8-1.3 1.8v4H11z"/>',
+    // The letters alone in LinkedIn's blue, on the same tile as every other source (lighter blue in dark mode).
+    linkedin: '<path class="brand-linkedin" transform="translate(12 12) scale(1.38) translate(-12.6 -11.85)" d="M6 10h3v8H6zm1.5-4.3a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2M11 10h2.8v1.1c.5-.8 1.3-1.3 2.5-1.3 2.4 0 3.2 1.5 3.2 3.7V18h-3v-4c0-1.1-.2-1.8-1.3-1.8-1.1 0-1.3.8-1.3 1.8v4H11z"/>',
     figma: '<path fill="#f58e74" d="M8.5 2H12v7H8.5a3.5 3.5 0 0 1 0-7"/><path fill="#f4b1a0" d="M12 2h3.5a3.5 3.5 0 0 1 0 7H12"/><path fill="#c4a0ed" d="M8.5 9H12v7H8.5a3.5 3.5 0 0 1 0-7"/><circle cx="15.5" cy="12.5" r="3.5" fill="#83c6e1"/><path fill="#8acaa7" d="M8.5 16H12v3.5A3.5 3.5 0 1 1 8.5 16"/>',
     x: '<path fill="currentColor" d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3L12 14.6 5.5 22H2.3l8.2-9.4L.8 2h6.4l5.5 7.3L18.9 2Zm-1.1 18h1.7L6.3 3.9H4.5Z"/>'
 };
@@ -512,44 +513,66 @@ function fillDays(daily) {
     for (const date = new Date(start); date <= end; date.setDate(date.getDate()+1)) days.push({day:dateKey(date), label:shortDate(date), n:map.get(dateKey(date))||0});
     return days.length ? days : [{day:dateKey(end), label:shortDate(end), n:0}];
 }
-function chartTicks() {
-    const n = chartDays.length;
-    if (n <= 1) return [0];
-    const count = Math.min(n, n <= 8 ? n : 5);
-    return [...new Set(Array.from({length:count},(_,i)=>Math.round(i*(n-1)/(count-1))))];
+// Today is drawn by the hour, from midnight to the hour now, so the chart has a shape before the day is out.
+const hourLabel = h => new Date(2000,0,1,h).toLocaleTimeString('en-US',{hour:'numeric',hour12:true});
+function fillHours(hourly) {
+    const map = new Map(hourly.map(r=>[Number(r.hour),Number(r.n)||0])), now = new Date().getHours();
+    return Array.from({length:24},(_,h)=>({day:String(h), label:hourLabel(h), span:`from ${hourLabel(h)} to ${hourLabel((h+1)%24)}`, n:h>now?0:map.get(h)||0, future:h>now}));
 }
-// A curve through every point that never overshoots them (monotone cubic), so flat days stay flat.
-function smoothPath(points) {
-    const f = n => n.toFixed(2), n = points.length;
-    if (n < 3) return points.map((p,i)=>`${i?'L':'M'}${f(p.x)},${f(p.y)}`).join(' ');
-    const dx = [], m = [], t = [];
-    for (let i = 0; i < n - 1; i++) { dx[i] = points[i+1].x - points[i].x; m[i] = (points[i+1].y - points[i].y) / dx[i]; }
-    t[0] = m[0]; t[n-1] = m[n-2];
-    for (let i = 1; i < n - 1; i++) t[i] = m[i-1] * m[i] <= 0 ? 0 : 3 * (dx[i-1] + dx[i]) / ((2*dx[i] + dx[i-1]) / m[i-1] + (dx[i] + 2*dx[i-1]) / m[i]);
-    let d = `M${f(points[0].x)},${f(points[0].y)}`;
-    for (let i = 0; i < n - 1; i++) { const a = points[i], b = points[i+1], h = dx[i] / 3; d += ` C${f(a.x+h)},${f(a.y+t[i]*h)} ${f(b.x-h)},${f(b.y-t[i+1]*h)} ${f(b.x)},${f(b.y)}`; }
-    return d;
+// How busy an hour or day was, from 0 (none) to 4 (the busiest), for the strip's shading.
+const heatLevel = (n, max) => n > 0 ? Math.min(4, Math.ceil(n / Math.max(1, max) * 4)) : 0;
+const WEEKDAY_LETTER = 'SMTWTFS';
+// Visits by hour: a column of square dots per hour over a heat strip, in four six-hour parts.
+// Visits by day: a solid block per day with its count on top, over dated heat tiles and weekday letters,
+// with a little space before each Monday.
+function chartMarkup(days, byHour) {
+    const max = Math.max(1, ...days.map(d=>d.n)), rows = 12;
+    // Quiet periods stay short: up to twelve visits, each is the same number of dots (at most three), and
+    // a block is measured against at least four, so one visit never fills the chart.
+    const dotsFor = n => !n ? 0 : max <= rows ? n * Math.min(3, Math.floor(rows / max)) : Math.max(1, Math.round(n / max * rows));
+    const scale = Math.max(max, 4);
+    const peak = days.findIndex(d=>d.n === max && d.n > 0);
+    const breakBefore = (d, i) => i > 0 && (byHour ? i % 6 === 0 : new Date(d.day+'T00:00:00').getDay() === 1);
+    const mark = (d, i) => `${d.n ? '' : ' is-zero'}${d.future ? ' is-future' : ''}${breakBefore(d,i) ? ' is-break' : ''}`;
+    const cols = days.map((d,i) => {
+        const body = byHour
+            ? `${i === peak ? `<span class="vchart-num">${number(d.n)}</span>` : ''}<span class="vchart-dots">${'<i></i>'.repeat(dotsFor(d.n))}</span>`
+            : `<span class="vchart-num">${number(d.n)}</span><span class="vchart-bar" style="--p:${(d.n / scale).toFixed(3)}"></span>`;
+        return `<div class="vchart-col${mark(d,i)}" data-i="${i}">${body}</div>`;
+    }).join('');
+    const tiles = days.map((d,i) => `<span class="vchart-tile${mark(d,i)}" data-i="${i}" data-heat="${heatLevel(d.n,max)}">${byHour ? '' : new Date(d.day+'T00:00:00').getDate()}</span>`).join('');
+    const labels = days.map((d,i) => {
+        if (byHour) return `<span class="${mark(d,i)}">${i % 6 === 0 ? esc(d.label) : ''}</span>`;
+        const day = new Date(d.day+'T00:00:00').getDay();
+        return `<span class="${mark(d,i)}${day === 0 || day === 6 ? ' is-weekend' : ''}"><b>${WEEKDAY_LETTER[day]}</b>${day === 1 ? `<em>${esc(d.label)}</em>` : ''}</span>`;
+    }).join('');
+    return `<div class="vchart ${byHour ? 'is-hours' : 'is-days'}" id="vchart"><div class="vchart-plot" id="chartPlot">${cols}</div><div class="vchart-strip">${tiles}</div><div class="vchart-labels" aria-hidden="true">${labels}</div></div>`;
 }
 function renderChart() {
-    chartDays = fillDays(overview.daily || []);
-    const span = PREVIOUS_SPAN[range], earlier = span && previousDaily && new Map(previousDaily.map(r=>[r.day,Number(r.n)||0]));
-    chartDays.forEach(d=>{ if(earlier){const date=new Date(d.day+'T00:00:00');date.setDate(date.getDate()-span);d.prev=earlier.get(dateKey(date))||0;} });
-    const max = Math.max(1,...chartDays.map(d=>Math.max(d.n,d.prev||0)));
-    const points = chartDays.map((d,i)=>({x:chartDays.length===1?250:10+i*480/(chartDays.length-1),y:145-d.n/max*125}));
-    const path = smoothPath(points);
-    const hasEarlier = earlier && chartDays.some(d => d.prev > 0);
-    const prevPath = hasEarlier ? smoothPath(chartDays.map((d,i)=>({x:points[i].x,y:145-d.prev/max*125}))) : '';
-    $('chart').innerHTML = `<div class="chart-readout" id="chartReadout" aria-live="polite"></div><div class="chart-frame"><svg class="chart-plot" id="chartPlot" viewBox="0 0 500 160" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="chartFill" x1="0" y1="0" x2="0" y2="1"><stop class="chart-fill-stop chart-fill-top" stop-color="#b2c795" stop-opacity=".18"/><stop class="chart-fill-stop" offset="1" stop-color="#b2c795" stop-opacity="0"/></linearGradient></defs><path class="chart-grid" d="M0 20H500M0 82H500M0 145H500" stroke="#304735" stroke-width="1" stroke-dasharray="3 5" fill="none" vector-effect="non-scaling-stroke"/><path d="${path}L${points.at(-1).x},160L${points[0].x},160Z" fill="url(#chartFill)"/>${prevPath?`<path class="chart-prev" d="${prevPath}" fill="none" stroke-width="1.5" stroke-dasharray="4 4" vector-effect="non-scaling-stroke"/>`:''}<path class="chart-line" d="${path}" fill="none" stroke="#b2c795" stroke-width="2.5" vector-effect="non-scaling-stroke"/><line class="chart-guide" id="chartGuide" y1="15" y2="145" stroke="#bacda1" stroke-width="1" stroke-dasharray="3 4" opacity=".35" vector-effect="non-scaling-stroke"/></svg><span class="chart-dot" id="chartDot" aria-hidden="true"></span><div class="chart-y" aria-hidden="true"><span style="top:${20/160*100}%">${number(max)}</span>${max>1&&max%2===0?`<span style="top:${82/160*100}%">${number(max/2)}</span>`:''}<span style="top:${145/160*100}%">0</span></div></div><div class="chart-axis">${chartTicks().map(i=>`<span>${esc(chartDays[i].label)}</span>`).join('')}</div>${span?`<div class="chart-legend${prevPath?'':earlier?' is-none':' is-pending'}" aria-hidden="true"><span class="is-now">This period</span><span class="is-prev">${esc(comparedWith().replace(/^the /,'The '))}</span></div>`:''}<label class="sr-only chart-helper" for="chartSlider">${chartDays.length>1?'Tap or hover to explore · Arrow keys when focused':'Today\u2019s recorded visitors'}</label><input class="chart-slider" id="chartSlider" type="range" min="0" max="${chartDays.length-1}" value="${chartDays.length-1}" step="1" ${chartDays.length===1?'disabled':''}>`;
-    function selectDay(index) {
-        const i = Math.max(0,Math.min(points.length-1,index)), p = points[i], d = chartDays[i];
-        $('chartReadout').innerHTML = `<strong class="numeric">${number(d.n)}</strong><span>${d.n===1?'visit':'visits'} on ${esc(d.label)}</span>${d.prev!=null?`<span class="readout-prev">${number(d.prev)} ${span===7?'a week':'30 days'} earlier</span>`:''}`;
-        $('chartGuide').setAttribute('x1',p.x); $('chartGuide').setAttribute('x2',p.x);
-        $('chartDot').style.left = `calc(${p.x/500} * (100% - var(--chart-gutter, 24px)))`; $('chartDot').style.top = `${p.y/160*100}%`;
-        $('chartSlider').value = i; $('chartSlider').setAttribute('aria-valuetext',`${d.label}: ${d.n} visitors`);
+    const byHour = range === 'today' && Array.isArray(overview.hourly);
+    chartDays = byHour ? fillHours(overview.hourly) : fillDays(overview.daily || []);
+    $('chartTitle').textContent = byHour ? 'Visits by hour' : 'Visits by day';
+    const last = byHour ? chartDays.findLastIndex(d=>!d.future) : chartDays.length - 1;
+    $('chart').innerHTML = `<div class="chart-readout" id="chartReadout" aria-live="polite"></div>${chartMarkup(chartDays, byHour)}<label class="sr-only" for="chartSlider">${byHour ? 'Choose an hour' : 'Choose a day'}</label><input class="chart-slider" id="chartSlider" type="range" min="0" max="${last}" value="${last}" step="1" ${last === 0 ? 'disabled' : ''}>`;
+    const chart = $('vchart'), marks = [...chart.querySelectorAll('[data-i]')];
+    // Many days make narrow columns: then only the picked day keeps its count, and the tiles their colour.
+    const col = chart.querySelector('.vchart-col');
+    chart.classList.toggle('is-dense', !byHour && !!col && col.getBoundingClientRect().width < 17);
+    if (chart.classList.contains('is-dense')) {
+        // About four Monday dates, none so near the end that it would run off the card.
+        const mondays = [...chart.querySelectorAll('.vchart-labels em')], every = Math.ceil(mondays.length / 4);
+        mondays.forEach((em, k) => { const left = chartDays.length - Array.prototype.indexOf.call(em.parentNode.parentNode.children, em.parentNode); em.hidden = k % every !== 0 || left < 6; });
     }
-    $('chartSlider').oninput = e=>selectDay(Number(e.target.value));
-    $('chartPlot').onpointermove = $('chartPlot').onpointerdown = e=>{const rect=e.currentTarget.getBoundingClientRect();selectDay(Math.round((e.clientX-rect.left)/rect.width*(points.length-1)));};
-    selectDay(chartDays.length-1);
+    function select(index) {
+        const i = Math.max(0, Math.min(last, index)), d = chartDays[i];
+        marks.forEach(el => el.classList.toggle('is-on', Number(el.dataset.i) === i));
+        $('chartReadout').innerHTML = `<strong class="numeric">${number(d.n)}</strong><span>${d.n===1?'visit':'visits'} ${d.span ? esc(d.span) : 'on '+esc(d.label)}</span>`;
+        $('chartSlider').value = i; $('chartSlider').setAttribute('aria-valuetext',`${d.span||d.label}: ${d.n} visitors`);
+    }
+    const pick = e => { const el = e.target.closest?.('[data-i]'); if (el && !el.classList.contains('is-future')) select(Number(el.dataset.i)); };
+    chart.onpointerover = chart.onpointerdown = pick;
+    $('chartSlider').oninput = e => select(Number(e.target.value));
+    select(last);
 }
 // Visitor comments on a project in the chosen period, linking to them in Comments.
 function projectComments(id) {

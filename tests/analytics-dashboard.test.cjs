@@ -443,3 +443,33 @@ test('a graphics card reads by its plain name, and a visit lists only what its m
     assert.deepEqual(JSON.parse(app.run(`JSON.stringify(graphicsRows([{gpu:'ANGLE (Apple, ANGLE Metal Renderer: Apple M1 Pro, Unspecified Version)',visitors:2},{gpu:'ANGLE (Apple, Apple M1 Pro, OpenGL 4.1)',visitors:1},{gpu:'Apple GPU',visitors:1}]))`)),
         {rows:[{name:'Apple M1 Pro',n:3},{name:'Apple GPU',n:1}],total:4});
 });
+
+test('today is drawn by the hour: all 24, the ones still to come empty and marked',()=>{
+    const app=dashboard();
+    const now=new Date().getHours();
+    const hours=app.run(`fillHours([{hour:0,n:2},{hour:${now},n:'3'},{hour:23,n:9}])`);
+    assert.equal(hours.length,24);
+    assert.equal(hours[0].label,'12 AM');
+    assert.equal(hours[0].span,'from 12 AM to 1 AM');
+    assert.equal(hours[now].n,3);
+    assert.equal(hours.filter(h=>h.future).length,23-now);
+    if(now<23) assert.equal(hours[23].n,0);
+});
+
+test('the visits chart: dots by the hour, a counted block a day over dated tiles, weeks set apart',()=>{
+    const app=dashboard();
+    assert.deepEqual([0,1,2,3,4,5,8].map(n=>app.run(`heatLevel(${n},8)`)),[0,1,1,2,2,3,4]);
+    // 13 to 18 Dec 2026: Sunday 13th, then Monday 14th starts a week.
+    const days=JSON.stringify([['2026-12-13',2],['2026-12-14',0],['2026-12-15',4],['2026-12-16',1]].map(([day,n])=>({day,label:day,n})));
+    const html=app.run(`chartMarkup(${days},false)`);
+    assert.equal((html.match(/class="vchart-num"/g)||[]).length,4,'every day carries its count, none too');
+    assert.match(html,/data-heat="4">15</);
+    assert.match(html,/class="vchart-col is-zero is-break" data-i="1"/);
+    assert.match(html,/<span class=" is-weekend"><b>S<\/b><\/span><span class=" is-zero is-break"><b>M<\/b><em>2026-12-14<\/em><\/span>/);
+    const hours=app.run(`chartMarkup(fillHours([{hour:0,n:1},{hour:0,n:4}]).map((h,i)=>({...h,future:i>2,n:i===1?4:i===2?2:0})),true)`);
+    assert.equal((hours.match(/class="vchart-num"/g)||[]).length,1,'hours number only the busiest');
+    assert.equal((hours.match(/<i><\/i>/g)||[]).length,4*3+2*3,'up to twelve visits, a visit is three dots');
+    assert.equal((app.run(`chartMarkup([{day:'0',label:'',n:1}],true)`).match(/<i><\/i>/g)||[]).length,3,'one visit does not fill the chart');
+    assert.match(app.run(`chartMarkup([{day:'2026-12-14',label:'',n:1}],false)`),/--p:0.250/);
+    assert.match(hours,/<span class=" is-zero is-future is-break">6 AM<\/span>/);
+});
