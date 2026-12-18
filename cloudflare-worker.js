@@ -33,6 +33,7 @@ const ALLOWED_ACTIONS = new Set([
     'case_open',
     'case_chapter',
     'case_close',
+    'video_wait',
 ]);
 
 const LIKES_DOC = '__counts';
@@ -51,6 +52,7 @@ const PAYLOAD_KEYS = new Set([
     'muted',
     'label',
     'href',
+    'waitMs',
 ]);
 
 export default {
@@ -964,8 +966,9 @@ async function ensureSchema(db) {
     }
     // Where a visit came from, as Cloudflare places the visitor's address: country (two letters), region and city.
     // Only these names are kept, never the address itself.
-    for (const column of ['country', 'region', 'city', 'hardware']) {
-        try { await db.prepare(`ALTER TABLE sessions ADD COLUMN ${column} TEXT`).run(); } catch (_) { /* already there */ }
+    // ready_ms and video_ms: how long the page took to show itself and the first video to be able to play.
+    for (const column of ['country TEXT', 'region TEXT', 'city TEXT', 'hardware TEXT', 'ready_ms INTEGER', 'video_ms INTEGER']) {
+        try { await db.prepare(`ALTER TABLE sessions ADD COLUMN ${column}`).run(); } catch (_) { /* already there */ }
     }
     await db.prepare('CREATE INDEX IF NOT EXISTS idx_sessions_visitor ON sessions(visitor_id)').run();
     schemaReady.add(db);
@@ -1025,6 +1028,9 @@ function cleanHardware(value) {
     return Object.keys(out).length ? JSON.stringify(out) : '';
 }
 
+// A time in milliseconds, up to ten minutes; nothing when it was not sent (null is not zero).
+const cleanMs = value => value == null || value === '' ? null : cleanInt(value, 0, 600000);
+
 function cleanInt(value, min, max) {
     const n = Number(value);
     if (!Number.isFinite(n)) return null;
@@ -1045,7 +1051,8 @@ function buildPayload(body) {
         if (typeof value === 'string') payload[key] = cleanText(value, 240);
         else if (typeof value === 'boolean') payload[key] = value;
         else if (typeof value === 'number' && Number.isFinite(value)) {
-            payload[key] = key === 'seconds' ? Math.max(0, Math.min(3600, Math.round(value))) : value;
+            payload[key] = key === 'seconds' ? Math.max(0, Math.min(3600, Math.round(value)))
+                : key === 'waitMs' ? Math.max(0, Math.min(600000, Math.round(value))) : value;
         }
     }
     return payload;
@@ -1084,8 +1091,8 @@ async function handleEvent(request, env, headers) {
             INSERT INTO sessions (
                 id, started_at, ended_at, referrer, landing_path, device, os, browser,
                 viewport, connection, language, timezone, reduced_motion, ttfb_ms, fcp_ms, load_ms, visitor_id,
-                country, region, city, hardware
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                country, region, city, hardware, ready_ms, video_ms
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         `).bind(
             sessionId,
             ts,
@@ -1105,7 +1112,8 @@ async function handleEvent(request, env, headers) {
             cleanInt(sessionMeta.loadMs, 0, 180000),
             visitorId || null,
             place.country, place.region, place.city,
-            cleanHardware(sessionMeta.hardware) || null
+            cleanHardware(sessionMeta.hardware) || null,
+            cleanMs(sessionMeta.readyMs), cleanMs(sessionMeta.videoMs)
         ));
         // A visitor's first visit gives them the next guest number; later visits change nothing.
         if (visitorId && !isLocalUrl(sessionMeta.landingPath) && !isLocalUrl(sessionMeta.referrer)) {
@@ -1131,7 +1139,8 @@ async function handleEvent(request, env, headers) {
                     load_ms = COALESCE(?, load_ms),
                     visitor_id = COALESCE(NULLIF(visitor_id, ''), ?),
                     country = COALESCE(country, ?), region = COALESCE(region, ?), city = COALESCE(city, ?),
-                    hardware = COALESCE(NULLIF(?, ''), hardware)
+                    hardware = COALESCE(NULLIF(?, ''), hardware),
+                    ready_ms = COALESCE(ready_ms, ?), video_ms = COALESCE(video_ms, ?)
                 WHERE id = ?
             `).bind(
                 ts,
@@ -1148,6 +1157,7 @@ async function handleEvent(request, env, headers) {
                 visitorId || null,
                 place.country, place.region, place.city,
                 cleanHardware(sessionMeta.hardware),
+                cleanMs(sessionMeta.readyMs), cleanMs(sessionMeta.videoMs),
                 sessionId
             ));
         } else {

@@ -821,6 +821,7 @@ function eventText(event) {
         case 'case_close': return `Closed the case study after ${watchLabel(p.seconds)}`;
         case 'tab_visit': return `Explored ${CATEGORIES[p.category]||p.category||'another category'}`;
         case 'grid_open': return 'Opened the former grid view';
+        case 'video_wait': return `Waited ${loadingSeconds(Number(p.waitMs)||0)} for ${clipName(p.videoId)} to load`;
         default: return String(event.action||'Activity').replace(/_/g,' ');
     }
 }
@@ -887,11 +888,45 @@ function visitSentence(s, events, seconds, arrival) {
     return text+(extras.length?`, then ${extras.join(' and ')}`:'')+'.';
 }
 function renderDeviceDetails(s, snapshot) {
-    const timings=[['Server response',s.ttfb_ms??snapshot.ttfbMs],['First content',s.fcp_ms??snapshot.fcpMs],['Page loaded',s.load_ms??snapshot.loadMs]];
-    const valid=v=>v!=null && v!=='' && Number.isFinite(Number(v)) && Number(v)>=0;
-    const maximum=Math.max(1,...timings.filter(([,v])=>valid(v)).map(([,v])=>Number(v)));
     const cards=[['traffic','Network',s.connection||snapshot.connection],['desktop','Browser size',s.viewport||snapshot.viewport],['globe','Timezone',s.timezone||snapshot.timezone],['globe','Language',s.language||snapshot.language],...hardwareFacts(s)];
-    return `<section class="device-insights" aria-label="Visit environment"><dl class="device-grid">${cards.map(([symbol,label,value])=>`<div>${icon(symbol)}<dt>${label}</dt><dd>${esc(value||'Not reported')}</dd></div>`).join('')}</dl><details class="visit-diagnostics"><summary><span>${icon('clock')} Page loading & visit details</span><span class="loading-peek">${valid(s.load_ms??snapshot.loadMs)?esc(milliseconds(Number(s.load_ms??snapshot.loadMs)))+' load':'View details'}</span></summary><div class="loading-profile"><h4>${icon('clock')} Page loading</h4><dl>${timings.map(([label,value])=>`<div><dt>${label}</dt><dd>${valid(value)?esc(milliseconds(Number(value))):'Not reported'}</dd><span class="loading-track" aria-hidden="true">${valid(value)?`<span style="width:${Number(value)/maximum*100}%"></span>`:''}</span></div>`).join('')}</dl></div><div class="technical-context"><dl><div><dt>Visit number</dt><dd>${esc(s.visit_number||'Not reported')}</dd></div></dl></div></details></section>`;
+    return `<section class="device-insights" aria-label="Visit environment"><dl class="device-grid">${cards.map(([symbol,label,value])=>`<div>${icon(symbol)}<dt>${label}</dt><dd>${esc(value||'Not reported')}</dd></div>`).join('')}</dl></section>`;
+}
+// How loading went, as two tiles beside the visit's numbers. Ready in: how soon the page showed itself, on a scale
+// from fast to slow (Google's 2.5 s and 4 s), with when the first video could play under it. Waiting: how long the
+// loading ring was on screen while they watched, with the visit drawn as a line and each wait marked where it fell.
+const LOADING_SCALE = 6000;
+const loadingSeconds = ms => `${(ms / 1000).toFixed(1).replace(/\.0$/, '')}s`;
+const loadingClock = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+function loadingFacts(s, events) {
+    const ready = present(s.ready_ms) ? Number(s.ready_ms) : null, video = present(s.video_ms) ? Number(s.video_ms) : null;
+    const waits = events.filter(e => e.action === 'video_wait' && Number(e.payload?.waitMs) > 0)
+        .map(e => ({ms: Number(e.payload.waitMs), at: Number(e.ts) - Number(e.payload.waitMs)}));
+    const waited = waits.reduce((sum, w) => sum + w.ms, 0);
+    const recorded = ready !== null || waits.length > 0;
+    return {
+        ready, video, waits, waited, recorded,
+        readyTone: ready === null ? '' : ready <= 2500 ? 'good' : ready <= 4000 ? 'some' : 'slow',
+        waitTone: !recorded ? '' : !waits.length ? 'good' : waited <= 5000 && waits.length <= 2 ? 'some' : 'slow',
+    };
+}
+function loadingTiles(s, events) {
+    const f = loadingFacts(s, events);
+    const dot = tone => tone ? `<span class="loading-dot ${tone}" aria-hidden="true"></span>` : '';
+    const tile = (tone, label, value, extra, sub) => `<div class="loading-tile"><dt>${dot(tone)}${label}</dt><dd class="numeric${value ? '' : ' not-recorded'}">${value || 'Not recorded'}${extra}<span class="loading-sub">${sub}</span></dd></div>`;
+    const ticks = marks => `<span class="loading-ticks" aria-hidden="true">${marks.map(([left, text]) => `<span style="left:${left}%">${text}</span>`).join('')}</span>`;
+    const readyTile = f.ready === null
+        ? tile('', 'Ready in', '', '', 'Measured from 18 Dec 2026')
+        : tile(f.readyTone, 'Ready in', esc(loadingSeconds(f.ready)),
+            `<span class="loading-scale" role="img" aria-label="${f.readyTone === 'good' ? 'Fast' : f.readyTone === 'some' ? 'Moderate' : 'Slow'}"><i style="left:${(Math.min(f.ready, LOADING_SCALE) / LOADING_SCALE * 100).toFixed(1)}%"></i></span>${ticks([[0, '0'], [41.67, '2.5'], [66.67, '4'], [100, '6s']])}`,
+            f.video !== null ? `video ready at ${esc(loadingSeconds(f.video))}` : 'no video was ready yet');
+    const start = Number(s.started_at), end = Math.max(Number(s.ended_at) || start, ...f.waits.map(w => w.at + w.ms));
+    const span = Math.max(1, end - start), at = t => Math.min(100, Math.max(0, (t - start) / span * 100)).toFixed(2);
+    const line = `<span class="loading-line" role="img" aria-label="${f.waits.length ? f.waits.map(w => `Waited ${loadingSeconds(w.ms)} at ${loadingClock(w.at - start)}`).join(', ') : 'No waiting'}">${f.waits.map(w => `<i style="left:${at(w.at)}%;width:${(w.ms / span * 100).toFixed(2)}%" title="${esc(`${loadingSeconds(w.ms)} at ${loadingClock(w.at - start)}`)}"></i>`).join('')}</span>${ticks([[0, '0:00'], [100, loadingClock(span)]])}`;
+    const waitTile = !f.recorded
+        ? tile('', 'Waiting', '', '', 'Measured from 18 Dec 2026')
+        : tile(f.waitTone, 'Waiting', f.waits.length ? esc(loadingSeconds(f.waited)) : 'None', line,
+            f.waits.length ? `the loader showed ${number(f.waits.length)} ${f.waits.length === 1 ? 'time' : 'times'}` : 'never saw the loader');
+    return readyTile + waitTile;
 }
 
 function renderDetail(detail) {
@@ -903,7 +938,7 @@ function renderDetail(detail) {
     const facts=[['Time on site',sessionDuration(s)],['Recorded watch',watchLabel(seconds)],['Projects opened',number(new Set(events.filter(e=>e.action==='video_view').map(e=>e.payload?.videoId === 'landing-video' ? 'landing' : e.payload?.videoId).filter(Boolean)).size)],['Link clicks',number(clicks)]];
     const markup=rows=>`<dl class="facts">${rows.map(([label,value])=>`<div><dt>${esc(label)}</dt><dd class="numeric">${esc(value)}</dd></div>`).join('')}</dl>`;
     const arrival = sourceLabel(s.referrer,s.landing_path);
-    $('sessionDetail').innerHTML=`<section class="visit-summary" aria-label="Visit summary"><div class="dialog-hero"><div class="visit-browser-summary">${browserBadge(s.browser,s.os)}<span class="visit-platform"><strong>${esc(s.os||'Device not reported')}</strong><small>${esc(browserInfo(s.browser).name)}</small></span>${visitStatus(s)}</div><p class="arrival-time">${icon('clock')}${esc(stamp(s.started_at))}</p><p class="arrival-source">${channelIcon(arrival)}<span>${esc(arrival)}</span></p></div><p class="visit-sentence">${visitSentence(s,events,seconds,arrival)}</p>${markup(facts).replace('class="facts"','class="facts visit-metrics"')}${renderDeviceDetails(s,snapshot)}</section><div class="activity-heading"><div><h3>Visit journey</h3></div><span>${number(groupActivity(events).length)} steps · ${number(events.length)} records</span></div>${detail.eventsTruncated?'<p class="scope-note">Showing the first 400 events. These visit totals may be incomplete.</p>':''}<ol class="timeline journey-timeline">${renderActivity(events)}</ol>`;
+    $('sessionDetail').innerHTML=`<section class="visit-summary" aria-label="Visit summary"><div class="dialog-hero"><div class="visit-browser-summary">${browserBadge(s.browser,s.os)}<span class="visit-platform"><strong>${esc(s.os||'Device not reported')}</strong><small>${esc(browserInfo(s.browser).name)}</small></span>${visitStatus(s)}</div><p class="arrival-time">${icon('clock')}${esc(stamp(s.started_at))}</p><p class="arrival-source">${channelIcon(arrival)}<span>${esc(arrival)}</span></p></div><p class="visit-sentence">${visitSentence(s,events,seconds,arrival)}</p>${markup(facts).replace('class="facts"','class="facts visit-metrics with-loading"').replace('</dl>',loadingTiles(s,events)+'</dl>')}${renderDeviceDetails(s,snapshot)}</section><div class="activity-heading"><div><h3>Visit journey</h3></div><span>${number(groupActivity(events).length)} steps · ${number(events.length)} records</span></div>${detail.eventsTruncated?'<p class="scope-note">Showing the first 400 events. These visit totals may be incomplete.</p>':''}<ol class="timeline journey-timeline">${renderActivity(events)}</ol>`;
 
 }
 async function fetchDetail(id) {

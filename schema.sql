@@ -22,7 +22,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   country TEXT,
   region TEXT,
   city TEXT,
-  hardware TEXT
+  hardware TEXT,
+  ready_ms INTEGER,
+  video_ms INTEGER
 );
 
 CREATE TABLE IF NOT EXISTS events (

@@ -535,3 +535,24 @@ test("a visit keeps what the visitor's machine reports, cleaned", async () => {
     const sessions = (await w.call('GET', '/analytics/sessions?range=7d', undefined, auth)).body.sessions;
     assert.deepEqual(sessions.find(s => s.id === 'session-cccccc').hardware, {gpu: 'Adreno (TM) 740', model: 'Pixel 8'});
 });
+
+test('a visit keeps how long it took to show and to have a video ready, first report only, and each wait is an event', async () => {
+    const w = worker();
+    const start = (session) => w.call('POST', '/events', {sessionId: 'session-aaaaaa', action: 'session_start', visitorId: 'visitor-aaaaaa',
+        session: {landingPath: 'https://vibhoresinghal.com/reelsfolio/', ...session}});
+    await start({});
+    await start({readyMs: 1834.6});                        // the video never became ready: nothing, not zero
+    await start({readyMs: 900, videoMs: 2400});            // a later report does not replace the first
+    const row = () => ({...w.database.db.prepare('SELECT ready_ms, video_ms FROM sessions').get()});
+    assert.deepEqual(row(), {ready_ms: 1835, video_ms: 2400});
+    await start({readyMs: -5, videoMs: 'soon'});
+    assert.deepEqual(row(), {ready_ms: 1835, video_ms: 2400});
+    const wait = await w.call('POST', '/events', {sessionId: 'session-aaaaaa', action: 'video_wait', visitorId: 'visitor-aaaaaa', videoId: 't1v1', waitMs: 2300.4});
+    assert.equal(wait.status, 200);
+    await w.call('POST', '/events', {sessionId: 'session-aaaaaa', action: 'video_wait', visitorId: 'visitor-aaaaaa', videoId: 't1v1', waitMs: 99e9});
+    const waits = w.database.db.prepare("SELECT payload FROM events WHERE action = 'video_wait'").all().map(r => JSON.parse(r.payload));
+    assert.deepEqual(waits, [{videoId: 't1v1', waitMs: 2300}, {videoId: 't1v1', waitMs: 600000}]);
+    const detail = (await w.call('GET', '/analytics/sessions/session-aaaaaa', undefined, {Authorization: 'Bearer secret'})).body;
+    assert.equal(detail.session.ready_ms, 1835);
+    assert.equal(detail.events.filter(e => e.action === 'video_wait').length, 2);
+});

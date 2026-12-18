@@ -4127,6 +4127,26 @@
                 requestAnimationFrame(frame);
             });
         }
+        // How loading went for this visitor, for the dashboard. Ready: when the page showed itself (the intro's cover
+        // on screen). Video: when the first video could play. Both from opening the link, so the visitor's own pause
+        // before pressing play is not counted. Sent once, by the page load that began the visit.
+        const _loading = { ready: null, video: null, sent: false, owner: false };
+        function noteLoading(key) {
+            if (_loading[key] != null || !window.performance) return;
+            _loading[key] = Math.round(performance.now());
+            sendLoading(false);
+        }
+        function sendLoading(final) {
+            if (_loading.sent || !_loading.owner || _loading.ready == null) return;
+            if (_loading.video == null && !final) return;
+            _loading.sent = true;
+            trackEvent('session_start', { session: { ...collectSessionSnapshot(), readyMs: _loading.ready, ...(_loading.video != null ? { videoMs: _loading.video } : {}) } });
+        }
+        // The first video to be able to play: on arrival that is the one on screen, as the others wait their turn.
+        document.addEventListener('canplay', event => {
+            if (event.target instanceof HTMLVideoElement && event.target.closest('.video-section, .landing-section')) noteLoading('video');
+        }, true);
+
         async function collectHardware() {
             const hardware = {};
             try {
@@ -4255,6 +4275,9 @@
             const send = () => {
                 try { sessionStorage.setItem('rf_session_started', '1'); } catch (_) { /* ignore */ }
                 trackEvent('session_start', { session: collectSessionSnapshot() });
+                _loading.owner = true;
+                sendLoading(false);
+                setTimeout(() => sendLoading(true), 30000);
                 // The machine's details follow once the page is idle: the worker adds them to the visit it already has.
                 const whenIdle = window.requestIdleCallback ? fn => requestIdleCallback(fn, { timeout: 4000 }) : fn => setTimeout(fn, 1200);
                 whenIdle(() => collectHardware().then(hardware => {
@@ -4291,7 +4314,7 @@
             _watchState.lastTick = Date.now();
         });
 
-        window.addEventListener('pagehide', () => flushWatch());
+        window.addEventListener('pagehide', () => { flushWatch(); flushWaits(); sendLoading(true); });
         startAnalyticsSession();
 
         // Safety: Clear warping flag on user interaction to ensure UI updates resume
@@ -4401,6 +4424,7 @@
                         container?.removeEventListener('scroll', revealInitialMedia);
                         if (window.matchMedia('(max-width: 600px)').matches) beginMobileMediaReveal();
                         document.body.classList.remove('initial-media-pending', 'intro-pending');
+                        noteLoading('ready');
                         if (!reduceMotion) {
                             document.body.classList.add('intro-ready');
                             window.setTimeout(() => document.body.classList.remove('intro-ready'), 1600);
@@ -5015,8 +5039,23 @@
             return video?.closest('.video-frame, .landing-video-frame');
         }
 
+        // A wait: the loading ring on screen while the visitor wanted to watch. Reported when it goes, with how long
+        // it stayed, so the dashboard can show where in the visit each one fell. Under a second still counts: the
+        // ring only shows after BUFFERING_SHOW_DELAY, so anything reported was seen.
+        function endWait(video) {
+            if (!video || !video._waitSince) return;
+            const waitMs = Math.round(performance.now() - video._waitSince);
+            video._waitSince = 0;
+            const id = video.id === 'landing-video' ? 'landing' : video.id;
+            if (waitMs > 0) trackEvent('video_wait', { videoId: id, waitMs: Math.min(waitMs, 600000) });
+        }
+        function flushWaits() {
+            document.querySelectorAll('.video-section video, .landing-section video').forEach(endWait);
+        }
+
         function hideBuffering(video) {
             if (!video) return;
+            endWait(video);
             clearTimeout(video._bufferingTimer);
             video._bufferingTimer = null;
             video._bufferingWanted = false;
@@ -5039,6 +5078,7 @@
                 video._bufferingTimer = null;
                 if (!video._bufferingWanted || !isDefinitelyBuffering(video)) return;
                 getVideoFrame(video)?.classList.add('is-buffering');
+                if (!video._waitSince) video._waitSince = performance.now() - BUFFERING_SHOW_DELAY;
             }, BUFFERING_SHOW_DELAY);
         }
 

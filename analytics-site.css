@@ -298,10 +298,35 @@ html.is-dark .overview-story .up { color: #9cc39f; }
 .facts.visit-metrics > div + div { padding-left: 12px !important; border-left: 1px solid var(--line) !important; }
 .facts.visit-metrics dt { color: var(--muted); font-size: 12px !important; }
 .facts.visit-metrics dd { font-size: 22px !important; margin-top: 6px !important; }
+/* Loading, beside the visit's numbers: two rows of three. */
+.facts.visit-metrics.with-loading { grid-template-columns: repeat(3, minmax(0,1fr)) !important; }
+.facts.visit-metrics.with-loading > div:nth-child(3n+1) { padding-left: 0 !important; border-left: 0 !important; }
+.facts.visit-metrics.with-loading > div:nth-child(n+4) { border-top: 1px solid var(--line) !important; }
+.loading-tile dt { display: flex; align-items: center; gap: 6px; }
+.loading-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: #3f8f5b; }
+.loading-dot.some { background: #b9832b; }
+.loading-dot.slow { background: #c2553f; }
+.loading-tile dd.not-recorded { font-size: 14px !important; color: var(--muted); margin-top: 10px !important; }
+/* Words under the numbers read in the text face, as the labels do; only the figures use the display face. */
+.loading-sub, .loading-ticks, .loading-tile dd.not-recorded { font-family: Inter, sans-serif; }
+.loading-sub { display: block; margin-top: 6px; font-size: 11px; font-weight: 400; letter-spacing: 0; color: var(--muted); white-space: normal; }
+.loading-scale, .loading-line { display: block; position: relative; height: 6px; border-radius: 3px; margin-top: 12px; }
+.loading-scale { background: linear-gradient(90deg, color-mix(in srgb, #3f8f5b 32%, transparent) 0 41.67%, color-mix(in srgb, #b9832b 32%, transparent) 41.67% 66.67%, color-mix(in srgb, #c2553f 30%, transparent) 66.67%); }
+.loading-scale i { position: absolute; top: -4px; width: 3px; height: 14px; border-radius: 2px; background: var(--ink); transform: translateX(-50%); }
+.loading-line { background: color-mix(in srgb, var(--ink) 20%, transparent); }
+.loading-line i { position: absolute; top: -4px; bottom: -4px; min-width: 3px; border-radius: 2px; background: #c2553f; box-shadow: 0 0 0 1.5px var(--paper); }
+.loading-ticks { display: block; position: relative; height: 12px; margin-top: 5px; font-size: 9.5px; line-height: 12px; letter-spacing: 0; font-weight: 400; color: var(--quiet); }
+.loading-ticks span { position: absolute; top: 0; transform: translateX(-50%); white-space: nowrap; }
+.loading-ticks span:first-child { transform: none; }
+.loading-ticks span:last-child { transform: translateX(-100%); }
 @media (max-width: 560px) {
     .facts.visit-metrics { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
     .facts.visit-metrics > div:nth-child(3) { padding-left: 0 !important; border-left: 0 !important; }
     .facts.visit-metrics > div:nth-child(-n+2) { border-bottom: 1px solid var(--line) !important; }
+    .facts.visit-metrics.with-loading { grid-template-columns: repeat(2, minmax(0,1fr)) !important; }
+    .facts.visit-metrics.with-loading > div:nth-child(n) { padding-left: 12px !important; border-left: 1px solid var(--line) !important; border-top: 0 !important; border-bottom: 0 !important; }
+    .facts.visit-metrics.with-loading > div:nth-child(2n+1) { padding-left: 0 !important; border-left: 0 !important; }
+    .facts.visit-metrics.with-loading > div:nth-child(n+3) { border-top: 1px solid var(--line) !important; }
     .visit-sentence { font-size: 16px; }
 }
 .journey-timeline li { min-height: 0 !important; padding-bottom: 18px !important; }

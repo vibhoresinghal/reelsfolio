@@ -219,12 +219,38 @@ test('journey merges playback into one step and distinguishes likes from unlikes
     const text=html.replace(/<[^>]*>/g,'');
     assert.match(text,/Watched Introduction 5s/);assert.match(text,/Liked Introduction/);assert.match(text,/Unliked Introduction/);
 });
-test('loading visualization retains missing measurements and uses a shared time scale',()=>{
+test('the visit environment is shown open, with no loading accordion',()=>{
     const app=dashboard();
-    const html=app.run(`renderDeviceDetails({ttfb_ms:100,fcp_ms:200,load_ms:400},{})`);
-    assert.match(html,/width:25%/);assert.match(html,/width:50%/);assert.match(html,/width:100%/);
-    const empty=app.run('renderDeviceDetails({},{})');
-    assert.match(empty,/Not reported/);assert.doesNotMatch(empty,/width:NaN|width:Infinity/);
+    const html=app.run(`renderDeviceDetails({ttfb_ms:100,fcp_ms:200,load_ms:400,connection:'4g'},{})`);
+    assert.doesNotMatch(html,/<details|Page loading/);assert.match(html,/4g/);
+    assert.match(app.run('renderDeviceDetails({},{})'),/Not reported/);
+});
+test('loading tiles: ready in on a fast-to-slow scale, and each wait marked where it fell in the visit',()=>{
+    const app=dashboard();
+    const visit=(s,events=[])=>{app.context.s=s;app.context.ev=events;return app.run('loadingTiles(s,ev)');};
+    const text=html=>html.replace(/<[^>]*>/g,' ').replace(/\s+/g,' ');
+    // A smooth visit: ready in 1.2 s, no waiting.
+    const smooth=visit({started_at:0,ended_at:60000,ready_ms:1200,video_ms:1800});
+    assert.match(text(smooth),/Ready in 1\.2s .*video ready at 1\.8s/);assert.match(text(smooth),/Waiting None .*never saw the loader/);
+    assert.match(smooth,/left:20\.0%/,'1.2 s sits a fifth of the way along a six-second scale');
+    assert.equal((smooth.match(/loading-dot good/g)||[]).length,2);
+    // Some waiting: 2.8 s to show, two waits that add up to 4.1 s, at 0:09 and 0:41 of a 3m 40s visit.
+    const some=visit({started_at:0,ended_at:220000,ready_ms:2800,video_ms:3400},[
+        {action:'video_wait',ts:11300,payload:{videoId:'t1v1',waitMs:2300}},{action:'video_wait',ts:42800,payload:{videoId:'t1v1',waitMs:1800}},{action:'video_view',ts:5000,payload:{}}]);
+    assert.match(text(some),/Waiting 4\.1s .*the loader showed 2 times/);
+    assert.match(some,/left:4\.09%;width:1\.05%/);assert.match(some,/2\.3s at 0:09/);assert.match(some,/1\.8s at 0:41/);
+    assert.match(some,/loading-dot some/);assert.match(text(some),/0:00 3:40/);
+    // Slow: past four seconds to show, or a lot of waiting.
+    const slow=visit({started_at:0,ended_at:60000,ready_ms:9000},[1,2,3].map(n=>({action:'video_wait',ts:n*10000,payload:{waitMs:2000}})));
+    assert.equal((slow.match(/loading-dot slow/g)||[]).length,2);assert.match(slow,/left:100\.0%/,'off the scale stays at its end');
+    assert.match(text(slow),/no video was ready yet/);
+    // A visit from before loading was measured says so, rather than claiming there was no waiting.
+    const old=visit({started_at:0,ended_at:60000,fcp_ms:900});
+    assert.equal((text(old).match(/Not recorded/g)||[]).length,2);assert.doesNotMatch(old,/loading-dot|None/);
+});
+test('a wait reads as a step in the journey',()=>{
+    const app=dashboard();
+    assert.equal(app.run(`eventText({action:'video_wait',payload:{videoId:'landing',waitMs:2300}})`),`Waited 2.3s for ${app.run("clipName('landing')")} to load`);
 });
 
 test('visitor like badges use the latest reaction across visits and omit removed likes',()=>{

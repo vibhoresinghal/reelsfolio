@@ -116,6 +116,19 @@ Keep these when changing the page:
 - This makes a visitor's machine more recognisable than before. The site has no consent banner; visitors in
   Europe would need one for it.
 
+## How loading went for each visitor
+
+- The page measures, from opening the link: when it showed itself (`noteLoading('ready')`, where the intro's
+  cover goes on screen) and when the first video could play (the first `canplay`). The page load that began the
+  visit sends both once, as a follow-up `session_start` (`sendLoading`); the worker keeps the first report in
+  `sessions.ready_ms` and `video_ms`.
+- Each time the loading ring is shown while a visitor watches, `endWait` sends a `video_wait` event with how long it
+  stayed (`waitMs`), counted from when the video stalled.
+- The visitor panel shows them as two tiles in the visit's grid (`loadingTiles` in `analytics-dashboard.js`): Ready in,
+  on a scale from fast to slow (2.5 s and 4 s, Google's thresholds), and Waiting, with the visit drawn as a line and
+  each wait marked where it fell. Each wait is also a step in the visit journey. Visits from before 18 Dec 2026 say
+  "Not recorded".
+
 ## Notifications on your phone
 
 - The bell in the dashboard's header switches the device it is on for notifications: new comments (sent the moment
