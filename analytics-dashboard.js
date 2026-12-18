@@ -558,12 +558,13 @@ function renderChart() {
     $('chart').innerHTML = `<div class="chart-readout" id="chartReadout" aria-live="polite"></div>${chartMarkup(chartDays, byHour)}<label class="sr-only" for="chartSlider">${byHour ? 'Choose an hour' : 'Choose a day'}</label><input class="chart-slider" id="chartSlider" type="range" min="0" max="${last}" value="${last}" step="1" ${last === 0 ? 'disabled' : ''}>`;
     const chart = $('vchart'), marks = [...chart.querySelectorAll('[data-i]')];
     // Many days make narrow columns: then only the picked day keeps its count, and the tiles their colour.
-    // Measured whenever the chart's width changes: a chart drawn while its tab was hidden has no width yet,
-    // and must not be taken for a crowded one.
+    // Measured whenever the chart's width changes, from the room each day has (its column and the gap after it,
+    // about 22px when roomy): a chart drawn while its tab was hidden has no width yet and is left as it is.
     const fit = () => {
-        const col = chart.querySelector('.vchart-col'), width = col ? col.getBoundingClientRect().width : 0;
+        const width = chart.getBoundingClientRect().width;
         if (!width) return;
-        chart.classList.toggle('is-dense', !byHour && width < 17);
+        chart.classList.toggle('is-dense', !byHour && width / chartDays.length < 22);
+        chart.classList.toggle('is-tight', !byHour && width / chartDays.length < 6);
         if (chart.classList.contains('is-dense')) {
             // About four Monday dates, none so near the end that it would run off the card.
             const mondays = [...chart.querySelectorAll('.vchart-labels em')], every = Math.ceil(mondays.length / 4);

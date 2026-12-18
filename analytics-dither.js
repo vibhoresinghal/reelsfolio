@@ -1,4 +1,5 @@
-// The nav icons' dither, carried into the dashboard: an ordered dither drawn as a small SVG for each element,
+// The nav icons' dither, carried into the dashboard (behind the visits chart's solid bars, in bar tracks,
+// initials and stat tiles): an ordered dither drawn as a small SVG for each element,
 // at its exact size, so the dots stay square. Elements are redrawn when they change size, when the chart picks
 // another day, and when the theme switches.
 (function () {
@@ -25,7 +26,7 @@
 
     // mask: the element's own colour shows through the dots. paint: dots in --dither-color, behind its text.
     const RULES = [
-        {select: '.vchart-col:not(.is-on) .vchart-bar', mask: true, lo: 6, hi: 16, cap: 2},
+        {select: '.vchart.is-days .vchart-plot', lo: 0, hi: 7},
         {select: '.bar-track', lo: 4, hi: 4},
         {select: '.comment-avatar:not(.is-author)', lo: 1, hi: 10},
         {select: '.metric', lo: 0, hi: 5}

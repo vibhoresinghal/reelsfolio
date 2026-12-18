@@ -559,7 +559,11 @@ html.is-dark { --heart: #ef7d69; }
 html.is-dark .channel-icon .brand-linkedin { fill: #4a9be8; }
 
 /* The icons' dither around the dashboard (drawn by analytics-dither.js). */
-.vchart-col:not(.is-on) .vchart-bar { background: color-mix(in srgb, var(--ink) 48%, transparent); }
+/* Visits chart: solid bars over a faint dither rising from the baseline behind them. */
+.vchart-col:not(.is-on) .vchart-bar { background: color-mix(in srgb, var(--ink) 40%, var(--surface)); }
+.vchart.is-days .vchart-plot { --dither-color: color-mix(in srgb, var(--ink) 15%, transparent); }
+/* So many days that the usual gaps would leave no room for the bars (a long history on a phone). */
+.vchart.is-tight { --gap: 1px; --break: 0px; }
 .bar-track { --dither-color: color-mix(in srgb, var(--ink) 42%, transparent); background-color: transparent !important; }
 .metric { --dither-color: color-mix(in srgb, var(--ink) 9%, transparent); }
 /* Initials: brighter, more saturated letters over dots of their colour, no ring. */
