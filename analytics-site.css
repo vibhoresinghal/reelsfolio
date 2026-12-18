@@ -574,3 +574,9 @@ html.is-dark .channel-icon .brand-linkedin { fill: #4a9be8; }
 .comment-avatar.tone-rose { --avatar-ink: #e04a82; }
 .comment-avatar:not(.is-author) { --dither-color: color-mix(in srgb, var(--avatar-ink) 70%, transparent); background-color: transparent !important; color: var(--avatar-ink); font-weight: 700; }
 html.is-dark .comment-avatar:not(.is-author) { --dither-color: color-mix(in srgb, var(--avatar-ink) 75%, transparent); background-color: transparent !important; color: color-mix(in srgb, var(--avatar-ink) 72%, #fff); }
+
+/* Systems in their own colours (macOS keeps its two-tone Finder face; Apple's mark stays ink, as Apple's is black). */
+.platform-windows { color: #0078d4; }
+.platform-android { color: #1f9d55; }
+html.is-dark .platform-windows { color: #4aa3ef; }
+html.is-dark .platform-android { color: #34c873; }
