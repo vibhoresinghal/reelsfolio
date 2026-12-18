@@ -106,15 +106,15 @@ test('project aliases and returning visitors are not confused with an extra brow
 });
 
 test('URL navigation restores the section, date range, search, filters and sort',()=>{
-    const app=dashboard('http://localhost/analytics.html?range=30d&device=phone&type=returning&q=payzapp&project=t1v1&source=LinkedIn&sort=views#visits');
+    const app=dashboard('http://localhost/analytics.html?range=today&device=phone&type=returning&q=payzapp&project=t1v1&source=LinkedIn&sort=views#visits');
     app.run('readRoute()');
     assert.equal(app.element('pageTitle').textContent,'Visitors');
     assert.equal(app.element('deviceFilter').value,'phone');
     assert.equal(app.element('visitorSearch').value,'payzapp');
-    assert.equal(app.run('range'),'30d');
+    assert.equal(app.run('range'),'today');
     app.run("setView('projects')");
     assert.equal(app.location.hash,'#projects');
-    assert.equal(app.location.searchParams.get('range'),'30d');
+    assert.equal(app.location.searchParams.get('range'),'today');
     assert.equal(app.location.searchParams.get('source'),'LinkedIn');
     assert.equal(app.element('nav-projects').attributes['aria-current'],'page');
     assert.equal(app.element('view-visits').hidden,true);
@@ -123,14 +123,17 @@ test('URL navigation restores the section, date range, search, filters and sort'
     assert.equal(app.element('pageTitle').textContent,'Overview');
     assert.equal(app.element('deviceFilter').value,'');
     assert.equal(app.element('projectSort').value,'seconds');
-    assert.equal(app.run('range'),'7d');
+    assert.equal(app.run('range'),'all');
+    app.location.href='http://localhost/analytics.html?range=30d#projects';
+    app.run('readRoute()');
+    assert.equal(app.run('range'),'all','an old 30-day link opens all time');
 });
 
 test('failed date-range refresh keeps the previous data and restores its date label and URL',async()=>{
-    const app=dashboard('http://localhost/analytics.html?range=30d#projects');
-    app.run("overview={visitors:5};loadedRange='7d';readRoute();renderAll=()=>{};api=async()=>{throw new Error('Network unavailable');}");
+    const app=dashboard('http://localhost/analytics.html?range=today#projects');
+    app.run("overview={visitors:5};loadedRange='all';readRoute();renderAll=()=>{};api=async()=>{throw new Error('Network unavailable');}");
     await assert.rejects(app.run('loadBoard()'),/Network unavailable/);
-    assert.equal(app.run('range'),'7d');
+    assert.equal(app.run('range'),'all');
     assert.equal(app.run('overview.visitors'),5);
     assert.equal(app.location.searchParams.get('range'),null);
     assert.equal(app.element('refreshBtn').disabled,false);
@@ -141,14 +144,14 @@ test('changing periods aborts the earlier load so late results cannot replace th
     const app=dashboard();
     app.run(`renderAll=()=>{};let finishOld;
         api=(path,signal)=>path.includes('overview')?new Promise(resolve=>{finishOld=resolve;}):Promise.resolve({sessions:[],total:0});
-        var first=loadBoard();range='30d';
+        var first=loadBoard();range='today';
         api=async path=>path.includes('overview')?{visitors:30,localExcluded:true}:{sessions:[],total:0,localExcluded:true};
         var second=loadBoard();`);
     await app.run('second');
     app.run('finishOld({visitors:7})');
     await app.run('first');
     assert.equal(app.run('overview.visitors'),30);
-    assert.equal(app.run('loadedRange'),'30d');
+    assert.equal(app.run('loadedRange'),'today');
 });
 
 test('local traffic scope survives navigation and is sent with session requests',()=>{

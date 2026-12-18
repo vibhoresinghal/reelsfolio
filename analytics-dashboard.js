@@ -62,11 +62,12 @@ try {
     token = saved || sessionStorage.getItem(TOKEN_KEY) || '';
     if (token) $('remember').checked = !!saved;
 } catch (_) {}
-let range = '7d', overview = null, sessions = [], totalVisits = 0, totalLikes = null;
+// Two periods: today, and everything since tracking began (the default). Older links asking for 7 or 30 days open all time.
+let range = 'all', overview = null, sessions = [], totalVisits = 0, totalLikes = null;
 let sessionsLoading = false, sessionsError = '';
 let boardController, detailController, selectedId = '', lastUpdated = 0;
 let chartDays = [], returnFocus = null, previousDaily = null;
-let loadedRange = '7d', excludeLocal = true, loadedExcludeLocal = true;
+let loadedRange = 'all', excludeLocal = true, loadedExcludeLocal = true;
 let guestVisible = PAGE, selectedSessionId = '';
 let currentView = 'overview', projectFilter = '', sourceFilter = '', placeFilter = '', drawerKeys = [];
 const viewMeta = {
@@ -1031,7 +1032,7 @@ function syncNavLinks() { document.querySelectorAll('[data-view]').forEach(link=
 function writeRoute(mode='push') {
     const url=new URL(location.href);url.hash=currentView;
     for(const [key,value] of Object.entries({range,excludeLocal:excludeLocal?'1':'0',device:$('deviceFilter').value,type:$('visitType').value,q:$('visitorSearch').value,project:projectFilter,source:sourceFilter,place:placeFilter,sort:$('projectSort').value})) {
-        if(value && !(key==='range'&&value==='7d') && !(key==='sort'&&value==='seconds'))url.searchParams.set(key,value);else url.searchParams.delete(key);
+        if(value && !(key==='range'&&value==='all') && !(key==='sort'&&value==='seconds'))url.searchParams.set(key,value);else url.searchParams.delete(key);
     }
     if(url.href!==location.href)history[mode==='replace'?'replaceState':'pushState']({},'',url);
     // Native open-in-new-tab retains the date range and current filters too.
@@ -1040,7 +1041,7 @@ function writeRoute(mode='push') {
 function readRoute() {
     const url=new URL(location.href), p=url.searchParams;
     excludeLocal=p.get('excludeLocal')!=='0';
-    range=['today','7d','30d','all'].includes(p.get('range'))?p.get('range'):'7d';
+    range=p.get('range')==='today'?'today':'all';
     $('deviceFilter').value=['phone','desktop','tablet'].includes(p.get('device'))?p.get('device'):'';
     $('visitType').value=['watched','returning','liked','commented','active'].includes(p.get('type'))?p.get('type'):'';
     $('visitorSearch').value=p.get('q')||'';projectFilter=p.get('project')||'';sourceFilter=p.get('source')?trafficLabel(p.get('source')):'';placeFilter=p.get('place')||'';
@@ -1161,7 +1162,6 @@ function commentRow(c) {
         </div>
         <div class="comment-actions">
             ${hidden ? `<button class="icon-button comment-act" data-act="show" data-id="${id}" aria-label="Restore the comment by ${esc(who)}" data-tip="Restore">${icon('restore')}</button>` : ''}
-            ${c.author || c.blockId ? '' : `<button class="icon-button comment-act" data-act="block" data-id="${id}" aria-label="Block ${esc(who)}" data-tip="Block">${icon('block')}</button>`}
             ${hidden ? '' : `<button class="icon-button comment-act is-danger" data-act="hide" data-id="${id}" aria-label="Delete the comment by ${esc(who)}" data-tip="Delete">${icon('trash')}</button>`}
         </div>
     </article>`;
@@ -1378,7 +1378,8 @@ $('commentList').onclick = e => {
         lastPicked = id;
         return syncPicks();
     }
-    const act = e.target.closest('[data-act]'); if (act) return act.dataset.act === 'block' ? blockPerson(act.dataset.id) : commentAction(act.dataset.act, [act.dataset.id]);
+    // Blocking is on the person's own view (their name opens it), not on each comment.
+    const act = e.target.closest('[data-act]'); if (act) return commentAction(act.dataset.act, [act.dataset.id]);
     const off = e.target.closest('[data-unblock]'); if (off) return unblock(off.dataset.unblock);
     const person = e.target.closest('[data-person]'); if (person) { commentPerson = person.dataset.person; resetCommentPaging(); renderComments(); $('commentPerson').scrollIntoView?.({block: 'nearest', behavior: 'smooth'}); return; }
     const project = e.target.closest('[data-comment-project]'); if (project) { $('commentProject').value = project.dataset.commentProject; resetCommentPaging(); window.AnalyticsSelect?.sync(); renderComments(); return; }

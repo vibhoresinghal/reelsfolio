@@ -145,6 +145,21 @@ html.is-dark .chart-fill-stop { stop-color: #9a968c; }
     .dashboard-nav a { color: var(--muted) !important; }
     .dashboard-nav a[aria-current=page] { color: var(--ink) !important; }
     .dashboard-nav a[aria-current=page] svg { background: var(--site-soft) !important; color: var(--ink) !important; }
+    /* Pixel icons: drawn on a 12-dot grid, so they get exactly 24 px (2 px a dot) or the dots come out uneven.
+       Grey until open; the open one fills with its tab's colour in a checker of dots, on a tint of it. */
+    .dashboard-nav a[data-view=overview] { --hue: #e5533d; }
+    .dashboard-nav a[data-view=projects] { --hue: #d9861c; }
+    .dashboard-nav a[data-view=visits] { --hue: #3d7fd9; }
+    .dashboard-nav a[data-view=traffic] { --hue: #3e9a57; }
+    .dashboard-nav a[data-view=comments] { --hue: #8a5cd6; }
+    .dashboard-nav a svg.px-icon { box-sizing: content-box; width: 24px !important; height: 24px !important; padding: 4px 13px !important; shape-rendering: crispEdges; }
+    .dashboard-nav svg.px-icon path { fill: currentColor; stroke: none; }
+    .dashboard-nav a[aria-current=page] svg.px-icon { background: color-mix(in srgb, var(--hue) 14%, transparent) !important; }
+    .dashboard-nav a[aria-current=page] .px-a,
+    .dashboard-nav a[aria-current=page] .px-b1 { fill: var(--hue); }
+    .dashboard-nav a[aria-current=page] .px-b0 { fill: color-mix(in srgb, var(--hue) 55%, #000); }
+    html.is-dark .dashboard-nav a[aria-current=page] svg.px-icon { background: color-mix(in srgb, var(--hue) 22%, transparent) !important; }
+    html.is-dark .dashboard-nav a[aria-current=page] .px-b0 { fill: color-mix(in srgb, var(--hue) 60%, #fff); }
     .mobile-brand { font-family: var(--display); font-size: 19px !important; font-weight: 400 !important; letter-spacing: -.02em !important; }
     .page-heading h1 { font-size: 30px; }
     .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; margin-bottom: 18px; }
