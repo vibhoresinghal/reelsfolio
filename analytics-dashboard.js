@@ -117,8 +117,10 @@ function browserBadge(browser, os) {
 const BRAND_MARKS = {
     // The letters alone in LinkedIn's blue, on the same tile as every other source (lighter blue in dark mode).
     linkedin: '<path class="brand-linkedin" transform="translate(12 12) scale(1.38) translate(-12.6 -11.85)" d="M6 10h3v8H6zm1.5-4.3a1.6 1.6 0 1 0 0 3.2 1.6 1.6 0 0 0 0-3.2M11 10h2.8v1.1c.5-.8 1.3-1.3 2.5-1.3 2.4 0 3.2 1.5 3.2 3.7V18h-3v-4c0-1.1-.2-1.8-1.3-1.8-1.1 0-1.3.8-1.3 1.8v4H11z"/>',
-    figma: '<path fill="#f58e74" d="M8.5 2H12v7H8.5a3.5 3.5 0 0 1 0-7"/><path fill="#f4b1a0" d="M12 2h3.5a3.5 3.5 0 0 1 0 7H12"/><path fill="#c4a0ed" d="M8.5 9H12v7H8.5a3.5 3.5 0 0 1 0-7"/><circle cx="15.5" cy="12.5" r="3.5" fill="#83c6e1"/><path fill="#8acaa7" d="M8.5 16H12v3.5A3.5 3.5 0 1 1 8.5 16"/>',
-    x: '<path fill="currentColor" d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3L12 14.6 5.5 22H2.3l8.2-9.4L.8 2h6.4l5.5 7.3L18.9 2Zm-1.1 18h1.7L6.3 3.9H4.5Z"/>'
+    // Figma's five shapes in its own colours, sized to sit like LinkedIn's letters.
+    figma: '<g transform="translate(12 12.5) scale(0.96) translate(-12 -12.5)"><path fill="#f24e1e" d="M8.5 2H12v7H8.5a3.5 3.5 0 0 1 0-7"/><path fill="#ff7262" d="M12 2h3.5a3.5 3.5 0 0 1 0 7H12"/><path fill="#a259ff" d="M8.5 9H12v7H8.5a3.5 3.5 0 0 1 0-7"/><circle cx="15.5" cy="12.5" r="3.5" fill="#1abcfe"/><path fill="#0acf83" d="M8.5 16H12v3.5A3.5 3.5 0 1 1 8.5 16"/></g>',
+    // X's mark in ink (its brand colour is black), the same size.
+    x: '<path class="brand-x" transform="translate(12 12) scale(0.8) translate(-12 -12)" d="M18.9 2H22l-6.8 7.8L23.2 22h-6.3L12 14.6 5.5 22H2.3l8.2-9.4L.8 2h6.4l5.5 7.3L18.9 2Zm-1.1 18h1.7L6.3 3.9H4.5Z"/>'
 };
 const SOCIAL_SOURCES = [
     ['LinkedIn','linkedin',['linkedin.com','lnkd.in']],

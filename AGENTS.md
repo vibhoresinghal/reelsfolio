@@ -146,6 +146,15 @@ Keep these when changing the page:
 - Android: Chrome, with the dashboard installed or not. iPhone: only once added to the Home Screen (iOS 16.4+).
 - `tests/comments-worker.test.cjs` decrypts what the worker sends and checks the signature, as a browser would.
 
+## The dashboard's dither
+
+- The phone bar's icons are solid shapes filled with an ordered dither that thickens downwards, their details
+  solid with a clear gap cut round them (in `analytics.html`; styles beside `.px-icon` in `analytics-site.css`).
+- `analytics-dither.js` carries that dither into the dashboard: the chart's unpicked days, the empty part of
+  each bar's track, the commenters' initials and the stat tiles. It draws each element's dots as an SVG at its
+  exact size and redraws on resize, a new pick and a theme switch. The colours are set in `analytics-site.css`
+  (`--dither-color`); the list of places and their densities is `RULES` in the script.
+
 ## Checks
 
 - Tests: `for f in tests/*.cjs; do node "$f"; done`. All eleven files should pass.

@@ -152,14 +152,13 @@ html.is-dark .chart-fill-stop { stop-color: #9a968c; }
     .dashboard-nav a[data-view=visits] { --hue: #3d7fd9; }
     .dashboard-nav a[data-view=traffic] { --hue: #3e9a57; }
     .dashboard-nav a[data-view=comments] { --hue: #8a5cd6; }
-    .dashboard-nav a svg.px-icon { box-sizing: content-box; width: 24px !important; height: 24px !important; padding: 4px 13px !important; shape-rendering: crispEdges; }
-    .dashboard-nav svg.px-icon path { fill: currentColor; stroke: none; }
-    .dashboard-nav a[aria-current=page] svg.px-icon { background: color-mix(in srgb, var(--hue) 14%, transparent) !important; }
-    .dashboard-nav a[aria-current=page] .px-a,
-    .dashboard-nav a[aria-current=page] .px-b1 { fill: var(--hue); }
-    .dashboard-nav a[aria-current=page] .px-b0 { fill: color-mix(in srgb, var(--hue) 55%, #000); }
+    /* Solid icons: a dither that thickens downwards inside a solid edge, details solid; grey, or the tab's colour when open. */
+    .dashboard-nav a svg.px-icon { box-sizing: content-box; width: 24px !important; height: 24px !important; padding: 4px 13px !important; }
+    .dashboard-nav svg.px-icon .dt-d { fill: currentColor; stroke: none; shape-rendering: crispEdges; }
+    .dashboard-nav svg.px-icon .dt-e { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+    .dashboard-nav svg.px-icon .dt-a { fill: currentColor; stroke: none; }
+    .dashboard-nav a[aria-current=page] svg.px-icon { color: var(--hue) !important; background: color-mix(in srgb, var(--hue) 14%, transparent) !important; }
     html.is-dark .dashboard-nav a[aria-current=page] svg.px-icon { background: color-mix(in srgb, var(--hue) 22%, transparent) !important; }
-    html.is-dark .dashboard-nav a[aria-current=page] .px-b0 { fill: color-mix(in srgb, var(--hue) 60%, #fff); }
     .mobile-brand { font-family: var(--display); font-size: 19px !important; font-weight: 400 !important; letter-spacing: -.02em !important; }
     .page-heading h1 { font-size: 30px; }
     .kpis { grid-template-columns: repeat(3, minmax(0, 1fr)) !important; margin-bottom: 18px; }
@@ -549,6 +548,21 @@ html.is-dark { --heart: #ef7d69; }
 #funnelCard, #casesCard { margin-top: 36px; }
 .case-note { margin: -4px 0 12px 46px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 
-/* LinkedIn's mark: its letters in its blue. */
+/* Brand marks alone, in their own colours, on one shared tile. */
+.channel-figma, .channel-x { background: var(--k142); border-color: var(--k143); }
+.channel-icon .brand-x { fill: var(--ink); }
 .channel-icon .brand-linkedin { fill: #0a66c2; }
 html.is-dark .channel-icon .brand-linkedin { fill: #4a9be8; }
+
+/* The icons' dither around the dashboard (drawn by analytics-dither.js). */
+.vchart-col:not(.is-on) .vchart-bar { background: color-mix(in srgb, var(--ink) 48%, transparent); }
+.bar-track { --dither-color: color-mix(in srgb, var(--ink) 42%, transparent); background-color: transparent !important; }
+.metric { --dither-color: color-mix(in srgb, var(--ink) 9%, transparent); }
+/* Initials: brighter, more saturated letters over dots of their colour, no ring. */
+.comment-avatar.tone-blue { --avatar-ink: #2f7ee0; }
+.comment-avatar.tone-purple { --avatar-ink: #8a52e0; }
+.comment-avatar.tone-amber { --avatar-ink: #e0881a; }
+.comment-avatar.tone-sage { --avatar-ink: #3a9e55; }
+.comment-avatar.tone-rose { --avatar-ink: #e04a82; }
+.comment-avatar:not(.is-author) { --dither-color: color-mix(in srgb, var(--avatar-ink) 70%, transparent); background-color: transparent !important; color: var(--avatar-ink); font-weight: 700; }
+html.is-dark .comment-avatar:not(.is-author) { --dither-color: color-mix(in srgb, var(--avatar-ink) 75%, transparent); background-color: transparent !important; color: color-mix(in srgb, var(--avatar-ink) 72%, #fff); }
