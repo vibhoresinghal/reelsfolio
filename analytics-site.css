@@ -488,7 +488,11 @@ html.is-dark { --heart: #ef7d69; }
 /* Phones: Projects rows put views, likes and watch per view in soft chips
    under the name, each with an icon instead of a word. */
 @media (max-width: 800px), (max-width: 1000px) and (hover: none) and (pointer: coarse) {
-    .project-table tr { grid-template-columns: 40px auto auto auto auto minmax(0, 1fr) !important; grid-template-areas: "name name name name name time" ". views likes avg comments ." !important; column-gap: 6px !important; row-gap: 9px !important; }
+    .table-scroll { overflow: visible !important; }
+    .project-table { min-width: 0 !important; }
+    .project-table tbody th:first-child { width: auto !important; }
+    /* The name takes the spare width and the watch time only what it needs, at any width up to 800px. */
+    .project-table tr { grid-template-columns: 40px auto auto auto auto minmax(0, 1fr) auto !important; grid-template-areas: "name name name name name name time" ". views likes avg comments . ." !important; column-gap: 6px !important; row-gap: 9px !important; }
     .project-table td[data-label="Views"], .project-table td[data-label$="likes"], .project-table td[data-label="Watch / view"], .project-table td[data-label="Comments"] { display: inline-flex !important; align-items: center; gap: 4px; justify-self: start; padding: 3px 9px !important; border-radius: 999px; background: color-mix(in srgb, var(--ink) 5.5%, transparent); color: var(--muted); font-variant-numeric: tabular-nums; }
     .project-table td[data-label="Views"], .project-table td[data-label$="likes"] *, .project-table td[data-label="Views"] *, .project-table td[data-label="Watch / view"], .project-table td[data-label="Watch / view"] * { font-size: 12px !important; }
     .project-table .cell-icon { display: inline-flex; }
