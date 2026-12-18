@@ -558,13 +558,20 @@ function renderChart() {
     $('chart').innerHTML = `<div class="chart-readout" id="chartReadout" aria-live="polite"></div>${chartMarkup(chartDays, byHour)}<label class="sr-only" for="chartSlider">${byHour ? 'Choose an hour' : 'Choose a day'}</label><input class="chart-slider" id="chartSlider" type="range" min="0" max="${last}" value="${last}" step="1" ${last === 0 ? 'disabled' : ''}>`;
     const chart = $('vchart'), marks = [...chart.querySelectorAll('[data-i]')];
     // Many days make narrow columns: then only the picked day keeps its count, and the tiles their colour.
-    const col = chart.querySelector('.vchart-col');
-    chart.classList.toggle('is-dense', !byHour && !!col && col.getBoundingClientRect().width < 17);
-    if (chart.classList.contains('is-dense')) {
-        // About four Monday dates, none so near the end that it would run off the card.
-        const mondays = [...chart.querySelectorAll('.vchart-labels em')], every = Math.ceil(mondays.length / 4);
-        mondays.forEach((em, k) => { const left = chartDays.length - Array.prototype.indexOf.call(em.parentNode.parentNode.children, em.parentNode); em.hidden = k % every !== 0 || left < 6; });
-    }
+    // Measured whenever the chart's width changes: a chart drawn while its tab was hidden has no width yet,
+    // and must not be taken for a crowded one.
+    const fit = () => {
+        const col = chart.querySelector('.vchart-col'), width = col ? col.getBoundingClientRect().width : 0;
+        if (!width) return;
+        chart.classList.toggle('is-dense', !byHour && width < 17);
+        if (chart.classList.contains('is-dense')) {
+            // About four Monday dates, none so near the end that it would run off the card.
+            const mondays = [...chart.querySelectorAll('.vchart-labels em')], every = Math.ceil(mondays.length / 4);
+            mondays.forEach((em, k) => { const left = chartDays.length - Array.prototype.indexOf.call(em.parentNode.parentNode.children, em.parentNode); em.hidden = k % every !== 0 || left < 6; });
+        }
+    };
+    fit();
+    if (typeof ResizeObserver === 'function') { renderChart.watch?.disconnect(); (renderChart.watch = new ResizeObserver(fit)).observe(chart); }
     function select(index) {
         const i = Math.max(0, Math.min(last, index)), d = chartDays[i];
         marks.forEach(el => el.classList.toggle('is-on', Number(el.dataset.i) === i));
